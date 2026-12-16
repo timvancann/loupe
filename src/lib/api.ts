@@ -7,6 +7,12 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 export type ProjectId = number;
 export type RunId = number;
+export type CodingAgent = 'codex' | 'claude';
+export interface Investigation {
+	clients: CodingAgent[];
+	project: string;
+	prompt: string;
+}
 /** dbt's words: running, success, error, fail, warn, pass, skipped */
 export type Status = string;
 
@@ -1055,6 +1061,10 @@ export const api = {
 	cancelRun: (runId: RunId) => call<void>('cancel_run', { runId }),
 	activeRun: (projectId: ProjectId) => call<LiveRun | null>('active_run', { projectId }),
 	listRuns: (projectId: ProjectId) => call<RunSummary[]>('list_runs', { projectId }),
+	investigation: (projectId: ProjectId, runId: RunId) =>
+		call<Investigation>('investigation', { projectId, runId }),
+	handoffRun: (projectId: ProjectId, runId: RunId, agent: CodingAgent) =>
+		call<void>('handoff_run', { projectId, runId, agent }),
 	getRun: (runId: RunId) => call<RunDetail>('get_run', { runId }),
 	/** A running run's node results only (no log), for the live poll; null once it is not live. */
 	liveResults: (runId: RunId) => call<NodeResult[] | null>('live_results', { runId }),

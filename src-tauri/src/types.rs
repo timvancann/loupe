@@ -7,6 +7,20 @@ use std::collections::BTreeMap;
 pub type ProjectId = i64;
 pub type RunId = i64;
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodingAgent {
+    Codex,
+    Claude,
+}
+
+#[derive(Serialize)]
+pub struct Investigation {
+    pub clients: Vec<CodingAgent>,
+    pub prompt: String,
+    pub project: String,
+}
+
 /// dbt's status words: running, success, error, fail, warn, pass, skipped.
 pub type Status = String;
 

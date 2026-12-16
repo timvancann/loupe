@@ -36,6 +36,7 @@ mod health;
 mod insights;
 mod lineage;
 mod locations;
+pub mod agents;
 
 use changes::ChangesMem;
 

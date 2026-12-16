@@ -40,3 +40,21 @@ The latest timing includes failures. Median, P95 and the rolling median (up to s
 Loupe looks for `run/invocations/*.parquet` and `run/results/*.parquet` under the selected folder, including nested directories. These are the files dbt writes with `--metadata-dir`. Loupe reads the folder without modifying it and keeps imported history locally, even if you later remove the location.
 
 For live development and tests, see [Contributing](CONTRIBUTING.md).
+
+## Investigate a run
+
+Install Codex CLI or Claude Code, sign in through that client and make sure its executable is on Loupe’s PATH. Restart Loupe after installation. On Windows use a native executable. On macOS allow Terminal automation when prompted. On Linux use GNOME Terminal, Xfce Terminal, Konsole, Kitty, Alacritty or xterm.
+
+Open a finished local or imported run and select **Investigate with agent**. Review the project folder and prompt, then choose **Open Codex** or **Open Claude Code**. This starts an interactive terminal session in the project using Codex read-only mode or Claude Code plan mode. Loupe supplies MCP settings for this launch only. It never requests an API key or reads your client’s credentials. Your client’s account, usage limits and billing apply.
+
+Only use trusted projects. Opening the session submits the displayed prompt. The client can read project files, use its own configured tools and send information to its provider. Review permission requests before granting access.
+
+### Read-only MCP
+
+For manual configuration, use the installed Loupe executable as a stdio server with arguments `["--mcp", "/absolute/path/to/project"]`. Add that folder in Loupe first. The server reads one registered project’s local SQLite history without starting the GUI, dbt or a network listener.
+
+- **list_runs** returns saved runs in reverse chronological order.
+- **get_run** accepts a numeric **runId** and returns asset outcomes and timings, failures first.
+- **asset_history** accepts **runId** and **uniqueId** and stays within the reference run’s source. Different jobs and targets can share a source.
+
+Use **nextOffset** as **offset** to continue after 50 results. These tools expose IDs, source names, statuses and timings. They exclude commands, raw logs, SQL, query rows, profiles and environment values. This restriction applies only to Loupe’s tools.

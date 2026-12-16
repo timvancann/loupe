@@ -7,6 +7,7 @@ pub mod diff;
 pub mod health;
 pub mod index;
 pub mod insights;
+pub mod mcp;
 pub mod locations;
 pub mod project;
 pub mod run_state;
@@ -61,6 +62,8 @@ pub fn run() {
             active_run,
             list_runs,
             get_run,
+            investigation,
+            handoff_run,
             live_results,
             compare_default,
             get_insights,

@@ -151,6 +151,25 @@ pub async fn list_runs(state: State<'_, AppState>, project_id: ProjectId) -> R<V
 }
 
 #[tauri::command]
+pub async fn investigation(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    run_id: RunId,
+) -> R<Investigation> {
+    state.core.investigation(project_id, run_id).await
+}
+
+#[tauri::command]
+pub async fn handoff_run(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    run_id: RunId,
+    agent: CodingAgent,
+) -> R<()> {
+    state.core.handoff_run(project_id, run_id, agent).await
+}
+
+#[tauri::command]
 pub async fn get_run(state: State<'_, AppState>, run_id: RunId) -> R<RunDetail> {
     state.core.get_run(run_id).await
 }

@@ -16,6 +16,7 @@
 	import type { ResultsFilter } from '#lib/components/runs/ResultsTable.svelte';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import TypeGlyph from '#lib/components/common/TypeGlyph.svelte';
+	import Investigate from '#lib/components/runs/Investigate.svelte';
 	import Timeline from '#lib/components/runs/Timeline.svelte';
 	import ResultsTable from '#lib/components/runs/ResultsTable.svelte';
 	import LogView from '#lib/components/runs/LogView.svelte';
@@ -199,6 +200,9 @@
 			<span class="num">{formatCounts(s.counts)}</span>
 			{#if s.startedAt}<span>started {formatTime(s.startedAt)}</span>{/if}
 			{#if imported}<span>Imported from {s.source}{hasLog ? ', with its dbt.log' : ', no log available'}</span>{/if}
+			{#if run && s.id === runId && s.projectId === pid && !going && !['running', 'queued'].includes(s.status)}
+				{#key runId}<Investigate {pid} {runId} />{/key}
+			{/if}
 			{#if going && livePaused}<span class="paused" role="status"><StatusGlyph status="warn" size={10} /> Live updates paused: {livePaused}, retrying</span>{/if}
 		</div>
 		{#if failures.length}
@@ -337,6 +341,8 @@
 		flex: none;
 	}
 	.sub {
+		flex-wrap: wrap;
+		align-items: center;
 		display: flex;
 		gap: 16px;
 		padding: 0 16px 8px;
