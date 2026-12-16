@@ -1,14 +1,14 @@
 <script lang="ts">
 	// Runs: status, command, target, defer, duration, counts, started. Enter opens, R reruns.
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, type ArtifactLocation, type RunSummary } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { insightsHref, runHref, runResultHref } from '#lib/paths.ts';
 	import { formatAge, formatDuration, secondsBetween } from '#lib/format.ts';
 	import { formatCounts } from '#lib/status.ts';
-	import { isTypingTarget } from '#lib/keys.ts';
-	import { filterBySource, isImported, sourceOptions } from '#lib/sources.ts';
+	import { listShortcut } from '#lib/keys.ts';
+	import { filterBySource, isImported, sourceOptions, sourceWarning } from '#lib/sources.ts';
 	import { durationDelta, formatDelta } from '#lib/runs.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import LocationsPopover from '#lib/components/runs/LocationsPopover.svelte';
@@ -25,12 +25,32 @@
 	let active = $state(0);
 	let locations = $state.raw<ArtifactLocation[]>([]);
 	let syncing = $state(false);
+	let sourcesOpen = $state(false);
+	let sourceError = $state('');
+	let loadedSourcesFor = $state<number>();
+	const warnings = $derived(locations.map(sourceWarning).filter(Boolean));
+	afterNavigate(() => {
+		if (page.url.searchParams.get('sources') !== 'open') return;
+		sourcesOpen = true;
+		const url = new URL(page.url.href);
+		url.searchParams.delete('sources');
+		replaceState(url, page.state);
+	});
 
 	$effect(() => {
 		void app.version;
 		const id = pid;
 		loadRuns(id);
-		api.listLocations(id).then((l) => id === pid && (locations = l), (e) => app.error(e));
+		let current = true;
+		api.listLocations(id).then((l) => {
+			if (!current) return;
+			locations = l;
+			sourceError = '';
+			loadedSourcesFor = id;
+		}, (e) => { if (!current) return;
+			sourceError = String(e);
+			loadedSourcesFor = id; });
+		return () => { current = false; };
 	});
 	$effect(() => {
 		app.crumbs = [];
@@ -57,9 +77,7 @@
 		// a removed location's filter falls back to all
 		if (source !== 'all' && !sources.includes(source)) source = 'all';
 	});
-	const lastSync = $derived(
-		locations.map((l) => l.lastScanAt).filter((t): t is string => !!t).sort().at(-1) ?? null
-	);
+	const lastSync = $derived(locations.length === 1 ? locations[0].lastSuccessAt : null);
 
 	async function sync() {
 		const id = pid;
@@ -67,13 +85,16 @@
 		try {
 			const r = await api.syncLocations(id);
 			if (r.imported) app.notify(`Imported ${r.imported} ${r.imported === 1 ? 'run' : 'runs'}`);
-			if (r.firstError) app.error(`${r.skippedFiles} ${r.skippedFiles === 1 ? 'file' : 'files'} skipped: ${r.firstError}`);
+			if (r.firstError && r.skippedFiles) app.error(`${r.skippedFiles} ${r.skippedFiles === 1 ? 'file' : 'files'} skipped: ${r.firstError}`);
 			if (id === pid) {
-				locations = await api.listLocations(id);
+				const refreshed = await api.listLocations(id);
+				if (id !== pid) return;
+				locations = refreshed;
+				sourceError = '';
 				loadRuns(id);
 			}
 		} catch (e) {
-			app.error(e);
+			if (id === pid) sourceError = String(e);
 		} finally {
 			syncing = false;
 		}
@@ -84,9 +105,9 @@
 	const statusOf = (r: RunSummary) => (live && !live.finished && live.runId === r.id ? live.summary.status : r.status);
 
 	function onkeydown(e: KeyboardEvent) {
-		if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || app.paletteOpen) return;
+		if (!listShortcut(e) || sourcesOpen || app.paletteOpen || app.switcherOpen || app.shortcutsOpen) return;
 		const r = shown[active];
-		if (e.key === 'ArrowDown') active = Math.min(shown.length - 1, active + 1);
+		if (e.key === 'ArrowDown') active = Math.max(0, Math.min(shown.length - 1, active + 1));
 		else if (e.key === 'ArrowUp') active = Math.max(0, active - 1);
 		else if (e.key === 'Enter' && r) goto(runHref(pid, r.id));
 		else if (e.key === 'R' && r && !isImported(r)) app.run(r.command);
@@ -114,19 +135,41 @@
 				{/each}
 			</div>
 		{/if}
-		<span class="muted keys">Enter opens, <kbd>Shift</kbd> <kbd>R</kbd> reruns</span>
+		{#if shown[active]}
+			{@const selected = shown[active]}
+			<span class="muted keys">
+				Enter opens
+				{#if isImported(selected)}
+					· imported run
+					{#if selected.firstFailure && app.detail?.deferPath && app.dbtReady}
+						· <a href={runHref(pid, selected.id)}>Reproduce locally in Failures</a>
+					{/if}
+				{:else if app.dbtReady}
+					· <kbd>Shift</kbd> <kbd>R</kbd> reruns
+				{/if}
+			</span>
+		{/if}
 		<span class="right">
 			<a class="btn" href={insightsHref(pid)} title="Slower, flaky, failing and most expensive nodes over 14 days">Insights</a>
 			{#if locations.length}
-				{#if lastSync}<span class="muted num sync">last sync {formatAge(lastSync, app.now)}</span>{/if}
+				{#if lastSync && !warnings.length && !sourceError}<span class="muted num sync">last success {formatAge(lastSync, app.now)}</span>{/if}
 				<button class="syncbtn" onclick={sync} disabled={syncing}>
 					{#if syncing}<StatusGlyph status="running" size={11} />{/if}
 					{syncing ? 'Syncing' : 'Sync'}
 				</button>
 			{/if}
-			<LocationsPopover {pid} bind:locations onadded={sync} />
+			{#if loadedSourcesFor === pid}
+				<LocationsPopover {pid} bind:open={sourcesOpen} bind:locations onadded={sync} />
+			{/if}
 		</span>
 	</div>
+	{#if warnings.length || sourceError}
+		<div class="warning" role="status">
+			<StatusGlyph status="warn" />
+			<span>{sourceError || warnings.join(' · ')} · Showing saved runs</span>
+			<button onclick={() => (sourcesOpen = true)}>Check sources</button>
+		</div>
+	{/if}
 	<div class="scroll">
 		<table class="grid runs">
 			<thead>
@@ -139,7 +182,7 @@
 						<td class="g"><StatusGlyph status={statusOf(r)} /></td>
 						<td class="num muted rid">#{r.id}</td>
 						<!-- the command is the row's link; its ::after covers the row, so any click opens the run and Cmd-click opens a tab -->
-						<td class="mono cmd"><a class="rowlink ellipsis" href={runHref(pid, r.id)}>{r.command}</a></td>
+						<td class="mono cmd"><a class="rowlink ellipsis" onfocus={() => (active = i)} href={runHref(pid, r.id)}>{r.command}</a></td>
 						<td class="muted">{r.target ?? 'default'}</td>
 						<td>
 							{#if isImported(r)}<span class="chip prod" title="Imported from {r.source}{r.gitBranch ? `, ${r.gitBranch}` : ''}{r.gitSha ? ` at ${r.gitSha.slice(0, 7)}` : ''}">{r.source}</span>
@@ -170,7 +213,7 @@
 									title="No runs yet"
 									hint="Runs you start from the command bar show up here, with their timeline, results and log."
 									shortcut={{ keys: `${isMac ? 'Cmd' : 'Ctrl'} E`, label: 'focuses the command bar' }}
-									action={{ label: 'Run dbt build', onclick: () => app.run('build') }}
+									action={{ label: 'Add run source', onclick: () => (sourcesOpen = true) }}
 								/>
 							{:else}
 								<EmptyState
@@ -193,6 +236,15 @@
 		flex-direction: column;
 		flex: 1;
 		min-height: 0;
+	}
+	.warning {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 16px;
+		color: var(--warn);
+		flex-wrap: wrap;
+		border-bottom: 1px solid var(--border);
 	}
 	.bar {
 		display: flex;

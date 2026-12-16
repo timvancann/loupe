@@ -23,3 +23,15 @@ export function previousRun(runs: RunSummary[], run: RunSummary): RunSummary | n
 		runs.find((x) => x.id !== run.id && x.command === run.command && x.source === run.source && (x.startedAt ?? '') < (run.startedAt ?? '')) ?? null
 	);
 }
+
+/** A failed attempt stays visible even if the mount returns before the next sync. */
+export function sourceWarning(l: ArtifactLocation): string | null {
+	if (!l.exists) return l.name + ' unavailable';
+	if (l.lastScan?.firstError || l.lastScan?.skippedFiles) return l.name + ' sync incomplete';
+	return null;
+}
+
+export function matchesRunSources(query: string): boolean {
+	return ['run sources', 'locations', 'import runs', 'import run history', 'cloud storage', 'mounted folder', 'ci', 'production runs']
+		.some((alias) => alias.includes(query.trim().toLowerCase()));
+}

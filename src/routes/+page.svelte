@@ -2,6 +2,7 @@
 	// Project list: name, path, dbt version and flavour, running state, latest run, and the
 	// environment problem with its fix. Unlink forgets a project after a confirm: its runs,
 	// history and cache go, the folder on disk stays.
+	import { listShortcut } from '#lib/keys.ts';
 	import { goto } from '$app/navigation';
 	import { api, type Project } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
@@ -59,7 +60,7 @@
 			return;
 		}
 		const n = app.projects.length;
-		if (!n || confirming !== null || (e.target as HTMLElement).tagName === 'INPUT') return;
+		if (!n || confirming !== null || !listShortcut(e) || app.switcherOpen || app.shortcutsOpen || app.paletteOpen) return;
 		if (e.key === 'ArrowDown') active = (active + 1) % n;
 		else if (e.key === 'ArrowUp') active = (active - 1 + n) % n;
 		else if (e.key === 'Enter') goto(homeHref(app.projects[active].id));
@@ -110,7 +111,8 @@
 			</div>
 		{:else}
 			<div class="empty">
-				No projects yet. Add a folder and loupe finds every dbt project in it.
+				Choose a trusted folder containing <code>dbt_project.yml</code> or its parent.
+				Loupe discovers projects inside it and uses each project’s dbt executable from its uv environment.
 			</div>
 		{/each}
 	</div>

@@ -127,7 +127,7 @@
 		disabled={pid == null}
 		title={st?.overrides ? `${st.overrides} environment ${st.overrides === 1 ? 'variable' : 'variables'} overridden for this project` : 'Environment variables'}
 	>
-		env{#if st?.overrides}<span class="num">&nbsp;{st.overrides}</span>{/if}
+		Variables{#if st?.overrides}<span class="num">&nbsp;({st.overrides})</span>{/if}
 	</button>
 	{#if open}
 		<div class="backdrop" role="presentation" onclick={close}></div>

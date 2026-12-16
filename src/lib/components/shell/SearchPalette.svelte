@@ -5,7 +5,8 @@
 	import { goto } from '$app/navigation';
 	import { api, type SearchHit } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
-	import { changesHref, healthHref, homeHref, macroHref, nodeHref, runHref, runsHref, sqlHref, testHref } from '#lib/paths.ts';
+	import { matchesRunSources } from '#lib/sources.ts';
+	import { insightsHref, lineageHref, changesHref, healthHref, homeHref, macroHref, nodeHref, runHref, runsHref, sqlHref, testHref } from '#lib/paths.ts';
 	import { changes } from '#lib/stores/changes.svelte.ts';
 	import { loadRecent } from '#lib/recent.ts';
 	import { bindingKeys, paletteBindings, type Action } from '#lib/keys.ts';
@@ -21,7 +22,7 @@
 	type Row =
 		| { kind: 'hit'; hit: SearchHit }
 		| { kind: 'cmd'; command: string; recent: boolean }
-		| { kind: 'nav'; label: string; href: string; hint?: string; recent?: boolean }
+		| { kind: 'nav'; label: string; href: string; matches?: (q: string) => boolean; hint?: string; recent?: boolean }
 		| { kind: 'key'; label: string; keys: string[][]; action: Action }
 		| { kind: 'action'; label: string; hint: string; disabled: boolean; run: () => void };
 
@@ -67,6 +68,10 @@
 		return [
 			{ kind: 'nav', label: 'Overview', href: homeHref(pid) },
 			{ kind: 'nav', label: 'Runs', href: runsHref(pid) },
+			{ kind: 'nav', label: 'Run sources', href: runsHref(pid) + '?sources=open', hint: 'Import runs from local or mounted cloud folders', matches: matchesRunSources },
+			{ kind: 'nav', label: 'Run insights', href: insightsHref(pid) },
+			{ kind: 'nav', label: 'Lineage', href: lineageHref(pid) },
+			{ kind: 'nav', label: 'Project environment', href: homeHref(pid) + '#environment', hint: 'uv and dbt executable', matches: (q) => ['uv', 'dbt version', 'dbt path', 'settings'].includes(q) },
 			{ kind: 'nav', label: 'SQL console', href: sqlHref(pid) },
 			{ kind: 'nav', label: 'Changes', href: changesHref(pid) },
 			{ kind: 'nav', label: 'Health', href: healthHref(pid) },
@@ -74,7 +79,7 @@
 				kind: 'action',
 				label: 'Build impacted',
 				hint: ready && sum ? `${sum.changed} changed, ${sum.downstream} downstream` : 'open Changes first',
-				disabled: !ready,
+				disabled: !ready || !app.dbtReady,
 				run: buildImpacted
 			},
 			{ kind: 'nav', label: 'Run health check', href: healthHref(pid) },
@@ -101,7 +106,7 @@
 		}
 		const q = query.trim().toLowerCase();
 		if (!q) return [...recentRows, ...keyRows, ...commands];
-		const matching = [...keyRows, ...commands].filter((c) => (c.kind === 'nav' || c.kind === 'action' || c.kind === 'key') && c.label.toLowerCase().includes(q));
+		const matching = [...keyRows, ...commands].filter((c) => (c.kind === 'nav' || c.kind === 'action' || c.kind === 'key') && (c.label.toLowerCase().includes(q) || (c.kind === 'nav' && c.matches?.(q))));
 		return [...matching, ...hits.map((hit): Row => ({ kind: 'hit', hit }))];
 	});
 	/** Where the empty list's sections start, for their headings. */
@@ -204,7 +209,7 @@
 		bind:value={query}
 		{onkeydown}
 		use:autofocus
-		placeholder={commandMode ? 'dbt command, e.g. build -s <selector>' : 'Search models, tests, macros, runs (#12). Type > for a dbt command'}
+		placeholder={commandMode ? 'dbt command, e.g. build -s <selector>' : 'Search resources, runs (#12), pages and actions. Type > for a dbt command'}
 		spellcheck="false"
 		autocomplete="off"
 		class:mono={commandMode}

@@ -304,7 +304,7 @@
 	}
 
 	async function build(which: BuildWhich) {
-		if (!ready || !set) return;
+		if (!app.dbtReady || !ready || !set) return;
 		const count = counts[which];
 		if (!count) return;
 		if (needsConfirm(count) && confirming !== which) {
@@ -324,6 +324,8 @@
 
 	/** The command as the build runs it: with the defer flags when "with defer" is on. */
 	function withFlags(cmd: string): string {
+		const target = app.detail?.target;
+		if (cmd && target) cmd += ' --target ' + (/^[\w.-]+$/.test(target) ? target : JSON.stringify(target));
 		return deferOn && cmd && set?.command.defer ? `${cmd} ${set.command.defer}` : cmd;
 	}
 
@@ -455,9 +457,9 @@
 			<div class="buttons">
 				{#each [['changed', 'b'], ['impacted', 'B']] as const as [which, key] (which)}
 					{#if confirming === which}
-						<button class="primary" onclick={() => build(which)}>Build {counts[which]} {which}, click again to start</button>
+						<button class="primary" onclick={() => build(which)}>Build {counts[which]} {which} on {app.targetName}, click again to start</button>
 					{:else}
-						<button onclick={() => build(which)} disabled={!ready || !counts[which]}>Build {counts[which]} {which} <kbd>{key === 'B' ? 'Shift B' : key}</kbd></button>
+						<button onclick={() => build(which)} disabled={!app.dbtReady || !ready || !counts[which]}>Build {counts[which]} {which} on {app.targetName} <kbd>{key === 'B' ? 'Shift B' : key}</kbd></button>
 					{/if}
 				{/each}
 				{#if set.command.defer}

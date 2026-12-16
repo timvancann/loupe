@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArtifactLocation, RunSummary } from './api';
-import { filterBySource, isImported, previousRun, sourceOptions } from './sources';
+import { filterBySource, isImported, matchesRunSources, previousRun, sourceOptions, sourceWarning } from './sources';
 
 const run = (id: number, source: string, startedAt: string, command = 'build'): RunSummary => ({
 	id,
@@ -18,9 +18,22 @@ const run = (id: number, source: string, startedAt: string, command = 'build'): 
 	gitBranch: null,
 	firstFailure: null
 });
-const loc = (name: string): ArtifactLocation => ({ name, path: `/x/${name}`, exists: true, lastScanAt: null, lastScan: null });
+const loc = (name: string): ArtifactLocation => ({ name, path: `/x/${name}`, exists: true, lastScanAt: null, lastSuccessAt: null, lastScan: null });
 
 describe('run sources', () => {
+	it('finds the source picker with common import terminology', () => {
+		for (const q of ['locations', 'CI', 'import runs', 'cloud', 'run history']) expect(matchesRunSources(q)).toBe(true);
+		expect(matchesRunSources('lineage')).toBe(false);
+	});
+	it('keeps an incomplete scan visible after a mount returns', () => {
+		const prod = loc('prod');
+		expect(sourceWarning(prod)).toBeNull();
+		expect(sourceWarning({ ...prod, exists: false })).toBe('prod unavailable');
+		for (const lastScan of [
+			{ imported: 0, skippedFiles: 0, firstError: 'offline' },
+			{ imported: 2, skippedFiles: 1, firstError: null }
+		]) expect(sourceWarning({ ...prod, lastScan })).toBe('prod sync incomplete');
+	});
 	const runs = [run(3, 'prod', '2026-12-03'), run(2, 'local', '2026-12-02'), run(1, 'ci', '2026-12-01')];
 	it('offers all, local and each location, or nothing without locations', () => {
 		expect(sourceOptions([loc('prod'), loc('ci')])).toEqual(['all', 'local', 'prod', 'ci']);

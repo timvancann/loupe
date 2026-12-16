@@ -7,7 +7,7 @@
 	import { api, type Diagnostics, type FreshnessHistory, type HealthCheckKind, type HealthState } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { formatAge, formatDuration, secondsBetween } from '#lib/format.ts';
-	import { isTypingTarget } from '#lib/keys.ts';
+	import { listShortcut } from '#lib/keys.ts';
 	import { SECTIONS, freshnessLineFrom, sectionOf, statusLines, type Section } from '#lib/health.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import ConnectionSection from '#lib/components/health/ConnectionSection.svelte';
@@ -87,11 +87,11 @@
 
 	function canRun(s: Section): boolean {
 		if (!health || running) return false;
-		return s !== 'freshness' || health.freshnessConfigured > 0;
+		return (s === 'drift' || app.dbtReady) && (s !== 'freshness' || health.freshnessConfigured > 0);
 	}
 
 	async function runCheck(kind: HealthCheckKind) {
-		if (!health || running) return;
+		if (!health || running || (kind !== 'drift' && !app.dbtReady)) return;
 		if (kind === 'freshness' && health.freshnessConfigured === 0) return;
 		try {
 			const id = await api.runHealthCheck(pid, kind);
@@ -121,7 +121,10 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey || app.paletteOpen || !lines.length) return;
+		if (app.paletteOpen || app.switcherOpen || app.shortcutsOpen || !lines.length) return;
+		if (lineEls.includes(e.target as HTMLElement)) {
+			if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.key === 'Enter') return;
+		} else if (!listShortcut(e)) return;
 		if (e.key === 'ArrowDown') focusLine(focused == null ? 0 : Math.min(lines.length - 1, focused + 1));
 		else if (e.key === 'ArrowUp') focusLine(focused == null ? 0 : Math.max(0, focused - 1));
 		else if (e.key === 'Enter' && focused != null) jump(lines[focused].section);
@@ -166,9 +169,9 @@
 					<h2>{s.label}</h2>
 					{#if s.id === 'drift'}
 						<button onclick={() => runCheck('drift')} disabled={!canRun('drift')} title="Compare the YAML with the current catalog">Recompute{#if focusedSection === 'drift'} <kbd>r</kbd>{/if}</button>
-						<button onclick={() => runCheck('catalog')} disabled={!canRun('drift')} title="dbt docs generate --write-catalog">Refresh catalog</button>
+						<button onclick={() => runCheck('catalog')} disabled={!app.dbtReady || !canRun('drift')} title="dbt docs generate --write-catalog">Refresh catalog on {app.targetName}</button>
 					{:else}
-						<button onclick={() => runCheck(s.id)} disabled={!canRun(s.id)}>Run{#if focusedSection === s.id} <kbd>r</kbd>{/if}</button>
+						<button onclick={() => runCheck(s.id)} disabled={!canRun(s.id)}>Run {s.id} on {app.targetName}{#if focusedSection === s.id} <kbd>r</kbd>{/if}</button>
 					{/if}
 				</div>
 				{#if running && runningSection === s.id}

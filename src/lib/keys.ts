@@ -126,7 +126,7 @@ export const BINDINGS: readonly Binding[] = [
 	// Handled by their pages
 	{ id: 'list-move', label: 'Move through the list', group: 'Runs list', when: 'local', chords: [{ key: 'ArrowUp' }, { key: 'ArrowDown' }] },
 	{ id: 'list-open', label: 'Open the run', group: 'Runs list', when: 'local', chords: [{ key: 'Enter' }] },
-	{ id: 'list-rerun', label: 'Rerun it', group: 'Runs list', when: 'local', chords: [{ key: 'r', shift: true }] },
+	{ id: 'list-rerun', label: 'Rerun a local run', group: 'Runs list', when: 'local', chords: [{ key: 'r', shift: true }] },
 	// The SQL workbench: its editor and result table handle these.
 	{ id: 'sql-run', label: 'Run the query', group: 'SQL', when: 'local', chords: [{ key: 'Enter', mod: true }] },
 	{ id: 'sql-cancel', label: 'Cancel the query, or clear the cell selection', group: 'SQL', when: 'local', chords: [{ key: 'Escape' }] },
@@ -318,4 +318,11 @@ export function isTypingTarget(t: EventTarget | null): boolean {
 		return !['checkbox', 'radio', 'button', 'submit', 'range'].includes(type);
 	}
 	return el.isContentEditable;
+}
+
+// Page-level list shortcuts must leave focused controls and dialogs to the browser.
+export function listShortcut(e: KeyboardEvent): boolean {
+	if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return false;
+	const tag = (e.target as HTMLElement | null)?.tagName;
+	return tag === 'BODY' || tag === 'HTML';
 }

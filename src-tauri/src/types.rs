@@ -1218,6 +1218,7 @@ pub struct ArtifactLocation {
     pub exists: bool,
     /// RFC 3339.
     pub last_scan_at: Option<String>,
+    pub last_success_at: Option<String>,
     pub last_scan: Option<ScanReport>,
 }
 

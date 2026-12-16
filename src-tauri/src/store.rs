@@ -234,6 +234,14 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(project_id, unique_id, column_name)
     );
     "#,
+    // Preserve the most recent complete sync when a later attempt fails.
+    r#"
+    ALTER TABLE artifact_locations ADD COLUMN last_success_at TEXT;
+    UPDATE artifact_locations SET last_success_at = last_scan_at
+    WHERE CASE WHEN json_valid(last_scan_json) THEN
+        json_extract(last_scan_json, '$.skippedFiles') = 0
+        AND json_extract(last_scan_json, '$.firstError') IS NULL END;
+    "#,
 ];
 
 /// Freshness checks kept per source table and source.
@@ -1377,13 +1385,14 @@ pub struct LocationRow {
     pub name: String,
     pub path: String,
     pub last_scan_at: Option<String>,
+    pub last_success_at: Option<String>,
     /// A serialized `ScanReport`.
     pub last_scan_json: Option<String>,
 }
 
 pub fn list_locations(c: &Connection, project_id: ProjectId) -> rusqlite::Result<Vec<LocationRow>> {
     let mut st = c.prepare(
-        "SELECT name, path, last_scan_at, last_scan_json FROM artifact_locations
+        "SELECT name, path, last_scan_at, last_scan_json, last_success_at FROM artifact_locations
          WHERE project_id = ?1 ORDER BY name",
     )?;
     let rows = st
@@ -1393,6 +1402,7 @@ pub fn list_locations(c: &Connection, project_id: ProjectId) -> rusqlite::Result
                 path: r.get(1)?,
                 last_scan_at: r.get(2)?,
                 last_scan_json: r.get(3)?,
+                last_success_at: r.get(4)?,
             })
         })?
         .collect();
@@ -1462,11 +1472,13 @@ pub fn set_location_scan(
     name: &str,
     at: &str,
     scan_json: &str,
+    complete: bool,
 ) -> rusqlite::Result<()> {
     c.execute(
-        "UPDATE artifact_locations SET last_scan_at = ?3, last_scan_json = ?4
+        "UPDATE artifact_locations SET last_scan_at = ?3, last_scan_json = ?4,
+            last_success_at = CASE WHEN ?5 THEN ?3 ELSE last_success_at END
          WHERE project_id = ?1 AND name = ?2",
-        params![project_id, name, at, scan_json],
+        params![project_id, name, at, scan_json, complete],
     )?;
     Ok(())
 }
@@ -1886,7 +1898,7 @@ mod tests {
         .unwrap();
         assert_eq!(version(&c), 6);
         migrate(&c).unwrap();
-        assert_eq!(version(&c), 7);
+        assert_eq!(version(&c), MIGRATIONS.len() as i64);
         assert_eq!(my_dev_snapshot(&c, 1).unwrap().unwrap().run_id, 7);
 
         // successful local results of building verbs only, newest first, with their run's
@@ -1923,6 +1935,28 @@ mod tests {
             .unwrap();
         assert!(data_diffs(&c, 1).unwrap().is_empty());
         assert!(diff_ignored(&c, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn source_upgrade_keeps_only_complete_scans() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        for m in &MIGRATIONS[..7] {
+            c.execute_batch(m).unwrap();
+        }
+        c.pragma_update(None, "user_version", 7).unwrap();
+        let p = insert_project(&c, "/a", "a").unwrap().unwrap();
+        for (name, report) in [("ci", r#"{"skippedFiles":0}"#), ("prod", r#"{"skippedFiles":1}"#)] {
+            c.execute("INSERT INTO artifact_locations (project_id,name,path,last_scan_at,last_scan_json)
+                VALUES (?1,?2,?2,'before',?3)", params![p, name, report]).unwrap();
+        }
+        migrate(&c).unwrap();
+        set_location_scan(&c, p, "ci", "after", "{}", false).unwrap();
+        let rows = list_locations(&c, p).unwrap();
+        let ci = rows.iter().find(|r| r.name == "ci").unwrap();
+        assert_eq!(ci.last_success_at.as_deref(), Some("before"));
+        assert_eq!(ci.last_scan_at.as_deref(), Some("after"));
+        assert!(rows.iter().find(|r| r.name == "prod").unwrap().last_success_at.is_none());
     }
 
     #[test]
@@ -2065,6 +2099,7 @@ mod tests {
             "prod",
             "2026-12-11T09:00:00.000Z",
             r#"{"imported":2}"#,
+            true,
         )
         .unwrap();
         let l = list_locations(&c, p).unwrap();

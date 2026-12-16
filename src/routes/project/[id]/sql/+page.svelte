@@ -30,7 +30,7 @@
 
 	const sql = $derived(s.draft);
 	const setSql = (v: string) => (s.draft = v);
-	const run = () => s.run();
+	const run = () => { if (app.dbtReady) return s.run(); };
 	const cancel = () => s.cancel((e) => app.error(e));
 
 	// the running query's elapsed time, ticking while it runs
@@ -144,7 +144,7 @@
 						<button class="primary" onclick={cancel}>Cancel <kbd>Esc</kbd></button>
 						<span class="muted num"><StatusGlyph status="running" size={10} /> running {formatDuration(elapsed / 1000)}</span>
 					{:else}
-						<button class="primary" onclick={run} disabled={!sql.trim()}>Run <kbd>{mod} Enter</kbd></button>
+						<button class="primary" onclick={run} disabled={!app.dbtReady || !sql.trim()}>Run on {app.targetName} <kbd>{mod} Enter</kbd></button>
 					{/if}
 					<label class="limit"><span class="muted">limit</span><input type="number" min="1" max="100000" bind:value={s.limit} /></label>
 					<span class="muted">runs on {app.detail?.adapter ?? 'the warehouse'}</span>

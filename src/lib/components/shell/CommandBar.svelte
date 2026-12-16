@@ -214,7 +214,7 @@
 		defer
 	</button>
 	<EnvPopover />
-	<button class="primary" onclick={submit} disabled={!app.commandText.trim()}>{live ? 'Queue' : 'Run'}</button>
+	<button class="primary" onclick={submit} disabled={!app.dbtReady || !app.commandText.trim()}>{live ? 'Queue' : 'Run'}</button>
 	<button class="ghost hist" onclick={() => (app.drawerOpen = !app.drawerOpen)} aria-expanded={app.drawerOpen} title="Live drawer ({keysText('toggle-live')})">
 		Live
 		<svg width="10" height="10" viewBox="0 0 10 10" class:flip={app.drawerOpen}><path d="M2 6.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>

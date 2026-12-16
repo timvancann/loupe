@@ -33,7 +33,19 @@
 		nav?.addEventListener('currententrychange', syncHistory);
 		return () => nav?.removeEventListener('currententrychange', syncHistory);
 	});
-	afterNavigate(syncHistory);
+	let sidebarButton = $state<HTMLButtonElement>();
+	afterNavigate(() => {
+		syncHistory();
+		if (!app.wide) app.sidebarPref = 'auto';
+	});
+
+	function closeSidebar(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || e.defaultPrevented || app.wide || !app.sidebarVisible) return;
+		if (app.paletteOpen || app.switcherOpen || app.shortcutsOpen || document.querySelector('[role="dialog"], [role="menu"]')) return;
+		app.sidebarPref = 'auto';
+		sidebarButton?.focus();
+		e.preventDefault();
+	}
 
 	// A page's crumbs belong to it: drop them when leaving, so the next page never shows the last one's.
 	beforeNavigate(({ from, to }) => {
@@ -64,6 +76,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={closeSidebar} />
+
 <header>
 	{#if onProject && pid != null}
 		<div class="history">
@@ -74,6 +88,15 @@
 				<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5L8 6 4.5 9.5" /></svg>
 			</button>
 		</div>
+		<button class="ghost hist" bind:this={sidebarButton} aria-expanded={app.sidebarVisible}
+			aria-label="Toggle resources sidebar" title="Resources and macros ({keysOf('toggle-sidebar')})"
+			onclick={() => app.toggleSidebar()}>
+			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+				<rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+				<path d="M6 3v10" />
+				{#if app.sidebarVisible}<path stroke-width="2" d="M4 4v8" />{/if}
+			</svg>
+		</button>
 		<ProjectSwitcher />
 		<nav aria-label="Project">
 			<a href={homeHref(pid)} class:on={path === homeHref(pid)} aria-current={path === homeHref(pid) ? 'page' : undefined}><span>Overview</span></a>

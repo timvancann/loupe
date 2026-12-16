@@ -27,6 +27,7 @@ import type {
 	NodeScore,
 	Project,
 	ProjectDetail,
+	ProjectHome,
 	QueryHistoryEntry,
 	QueryResult,
 	RunDetail,
@@ -728,10 +729,11 @@ function mockSearch(query: string): SearchHit[] {
 	return q.startsWith('#') ? [...runs, ...named, ...tests, ...macros, ...columns] : [...named, ...tests, ...macros, ...columns, ...runs];
 }
 
+let selectedTarget: string | null = null;
 const detail = (): ProjectDetail => ({
 	project,
 	targets: ['dev', 'prod'],
-	target: null,
+	target: selectedTarget,
 	defaultTarget: 'dev',
 	adapter: 'snowflake',
 	// a prod defer folder, off: imported runs offer "Reproduce locally"
@@ -1239,7 +1241,7 @@ function simulateFreshness(command: string): number {
 	const picked = /--select\s+source:(\S+)/.exec(command)?.[1];
 	const ids = Object.keys(LOCAL_AGE).filter((u) => !picked || u === `source.jaffle.${picked}`);
 	const t0 = Date.now();
-	const summary: RunSummary = { ...run1, id, command, status: 'running', startedAt: new Date(t0).toISOString(), finishedAt: null, counts: {}, total: ids.length, firstFailure: null };
+	const summary: RunSummary = { ...run1, id, command, target: selectedTarget ?? 'dev', status: 'running', startedAt: new Date(t0).toISOString(), finishedAt: null, counts: {}, total: ids.length, firstFailure: null };
 	live = { summary, nodes: Object.fromEntries(ids.map((u) => [u, 'running'])), logTail: [], seq: 0 };
 	const sim: SimRun = { summary, results: new Map(), lines: [logLine(t0, 'info', 'A001', 'MainReportVersion', null, 'Running with dbt-fusion=2.0.15')] };
 	for (const u of ids)
@@ -1275,7 +1277,7 @@ function simulate(command: string): number {
 	if (/^source freshness\b/.test(command)) return simulateFreshness(command);
 	const id = nextRun++;
 	const models = nodes.filter((n) => n.type === 'model');
-	const summary: RunSummary = { ...run1, id, command, status: 'running', startedAt: new Date().toISOString(), finishedAt: null, counts: {}, total: models.length, firstFailure: null };
+	const summary: RunSummary = { ...run1, id, command, target: selectedTarget ?? 'dev', status: 'running', startedAt: new Date().toISOString(), finishedAt: null, counts: {}, total: models.length, firstFailure: null };
 	live = { summary, nodes: {}, logTail: [], seq: 0 };
 	const sim: SimRun = { summary, results: new Map(), lines: [logLine(Date.now(), 'info', 'A001', 'MainReportVersion', null, 'Running with dbt-fusion=2.0.15')] };
 	simRuns.set(id, sim);
@@ -1991,6 +1993,7 @@ function mockLocations(): ArtifactLocation[] {
 		path: '/Volumes/dbt-artifacts/prod',
 		exists: sc !== 'missing',
 		lastScanAt: iso(10 * 60e3),
+		lastSuccessAt: iso(sc === 'scanError' ? 3600e3 : 10 * 60e3),
 		lastScan: { imported: 2, skippedFiles: 0, firstError: null }
 	};
 	if (sc === 'scanError')
@@ -2006,7 +2009,12 @@ function mockSync(): ScanReport {
 		sc === 'scanError'
 			? { imported: 0, skippedFiles: 1, firstError: 'pod-3/run/results/part-0007.parquet: unexpected schema, there is no invocation_id column' }
 			: { imported: 0, skippedFiles: 0, firstError: null };
-	locations = mockLocations().map((l) => (l.exists ? { ...l, lastScanAt: at, lastScan: report } : l));
+	locations = mockLocations().map((l) => ({
+		...l,
+		lastScanAt: at,
+		lastSuccessAt: l.exists && !report.firstError ? at : l.lastSuccessAt,
+		lastScan: l.exists ? report : { imported: 0, skippedFiles: 0, firstError: l.name + ' unavailable' }
+	}));
 	return report;
 }
 
@@ -2080,6 +2088,31 @@ const delay = <T>(v: T, ms = 60) => new Promise<T>((r) => setTimeout(() => r(v),
 export async function mockCall<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
 	const id = a.uniqueId as string;
 	const r = (v: unknown) => delay(v as T);
+	// The second fixture has no dbt executable or artifacts of its own.
+	if (a.projectId === broken.id) {
+		switch (cmd) {
+			case 'get_project':
+				return r({
+					project: broken, targets: [], target: null, defaultTarget: null, adapter: null,
+					deferPath: null, deferEnabled: false, manifestParsedAt: null, counts: {},
+					indexError: null, parseError: null, profile: null, dbtScore: null
+				} satisfies ProjectDetail);
+			case 'project_home':
+				return r({ attention: [], recentEdits: [], recentRuns: [], dbtScore: null } satisfies ProjectHome);
+			case 'get_env': return r({ vars: [], dotenvPath: null, overrides: 0 });
+			case 'completions': return r({ nodes: [], tags: [], folders: [], packages: [], materializations: [], selectors: [], macros: [], targets: [] });
+			case 'active_run': return r(null);
+			case 'resource_tree':
+			case 'project_files':
+			case 'search':
+			case 'list_runs':
+			case 'list_locations':
+			case 'query_history': return r([]);
+			case 'remove_project':
+			case 'open_project_in_editor': break;
+			default: throw new Error(broken.dbt.problem ?? 'dbt unavailable');
+		}
+	}
 	switch (cmd) {
 		case 'list_projects':
 			return r([{ ...project, running: !!live }, broken].filter((p) => !unlinked.has(p.id)));
@@ -2244,7 +2277,7 @@ export async function mockCall<T>(cmd: string, a: Record<string, unknown>): Prom
 			const name = String(a.name);
 			if (!/^[a-z0-9-]{1,24}$/.test(name)) throw 'Use 1 to 24 characters: lowercase letters, digits and dashes.';
 			if (mockLocations().some((l) => l.name === name)) throw `There is already a location named ${name}.`;
-			locations = [...mockLocations(), { name, path: String(a.path), exists: true, lastScanAt: null, lastScan: null }];
+			locations = [...mockLocations(), { name, path: String(a.path), exists: true, lastScanAt: null, lastSuccessAt: null, lastScan: null }];
 			return r(locations);
 		}
 		case 'remove_location':
@@ -2302,6 +2335,8 @@ export async function mockCall<T>(cmd: string, a: Record<string, unknown>): Prom
 			unlinked.add(Number(a.projectId));
 			return r(undefined);
 		case 'set_target':
+			selectedTarget = (a.target as string | null) ?? null;
+			return r(undefined);
 		case 'open_in_editor':
 			return r(undefined);
 		case 'project_files':

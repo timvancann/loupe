@@ -29,9 +29,9 @@ If Loupe cannot find dbt, check for `.venv/bin/dbt` (Windows uses `.venv\Scripts
 
 You can keep production and CI artifacts outside the Git repository. Mount or sync the cloud storage folder on your computer, then follow these steps for each project.
 
-1. Open **Runs → Locations** and enter a name such as `prod` or `ci`.
+1. Open **Runs → Add run source** (or **Run sources** if a folder is already configured) and enter a name such as `prod` or `ci`.
 2. Select **Choose folder**, pick the folder containing that project's dbt metadata, and select **Add**.
-3. Use **Sync** on the Runs page to pick up new runs. Loupe also scans locations when you open the project.
+3. Check the last attempt and last successful sync for each folder under **Run sources**. If a folder is unavailable, remount it. Use **Sync** on the Runs page to pick up new runs. Loupe also scans locations when you open the project.
 
 Loupe looks for `run/invocations/*.parquet` and `run/results/*.parquet` under the selected folder, including nested directories. These are the files dbt writes with `--metadata-dir`. Loupe reads the folder without modifying it and keeps imported history locally, even if you later remove the location.
 

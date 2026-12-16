@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeSet, ImpactFlag, NodeDetail, ProjectHome, RunDetail, RunSummary } from './api';
+import type { ChangeSet, ImpactFlag, NodeDetail, ProjectDetail, ProjectHome, RunDetail, RunSummary } from './api';
 import { mockCall, mockDefaultChangeSet } from './mock';
 
 describe('mock contract (plan Task 2)', () => {
+	it('isolates the project missing dbt from the working project', async () => {
+		const args = { projectId: 2 };
+		const detail = await mockCall<ProjectDetail>('get_project', args);
+		expect(detail.project.id).toBe(2);
+		expect(detail.project.dbt.found).toBe(false);
+		expect((await mockCall<ProjectHome>('project_home', args)).recentRuns).toEqual([]);
+		for (const cmd of ['resource_tree', 'project_files', 'list_runs', 'list_locations'])
+			expect(await mockCall(cmd, args)).toEqual([]);
+		await expect(mockCall('run_command', args)).rejects.toThrow();
+	});
 	it('the default ChangeSet type-checks and has every flag', () => {
 		const set: ChangeSet = mockDefaultChangeSet();
 		const flags = new Set(set.impact.flatMap((n) => n.flags));

@@ -34,7 +34,7 @@ Start with a focused regression test. Use the relevant checks below before handi
 | Packaging or startup | Repository root | `npm run tauri build -- --debug --no-bundle`, then launch the binary |
 | Documentation only | Repository root | Check links, paths and commands against the checkout and review the diff |
 
-For UI changes, exercise the affected flow in the browser. For example, set `localStorage.setItem('loupe.mock.locations', 'none')` and reload to check the empty Locations state. Remove the key and reload afterward. Verify native behavior separately when changing IPC, filesystem access or process execution.
+For UI changes, exercise the affected flow in the browser. For example, set `localStorage.setItem('loupe.mock.locations', 'none')` and reload to check the empty run sources state. Remove the key and reload afterward. Verify native behavior separately when changing IPC, filesystem access or process execution.
 
 On Unix, `cargo test --locked --test fake_dbt` from `src-tauri/` exercises the backend without a real dbt installation. Read [real_dbt.rs](src-tauri/tests/real_dbt.rs) before opting into individual ignored tests. Some run builds in an existing project.
 

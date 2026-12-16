@@ -17,6 +17,7 @@
 	$effect(() => {
 		void app.version;
 		const id = pid;
+		home = null;
 		api.projectHome(id).then((h) => id === pid && (home = h), (e) => app.error(e));
 	});
 	$effect(() => {
@@ -24,6 +25,22 @@
 	});
 
 	const d = $derived(app.detail);
+	let checking = $state(false);
+	async function recheck() {
+		const id = app.projectId;
+		checking = true;
+		await Promise.all([app.refreshProject(), app.loadProjects()]);
+		checking = false;
+		if (id === app.projectId) app.notify(app.dbtReady ? 'dbt is ready' : 'dbt is still unavailable');
+	}
+	async function copySetup() {
+		try {
+			await navigator.clipboard.writeText('uv sync');
+			app.notify('Copied uv sync');
+		} catch {
+			app.notify('Run uv sync beside pyproject.toml');
+		}
+	}
 	/** only while a change set is in memory: home never starts dbt ls itself */
 	const changeSum = $derived(changes.summary(pid));
 
@@ -115,6 +132,21 @@
 				</span>
 				{#if d.manifestParsedAt}<span class="muted">parsed {formatAge(d.manifestParsedAt, app.now)}</span>{/if}
 			</div>
+			<div class="line environment" id="environment">
+				<strong>Environment</strong>
+				<span class="chip">uv</span>
+				<span>dbt {d.project.dbt.version ?? 'unavailable'}</span>
+				<code class="ellipsis" title={d.project.dbt.path}>{d.project.dbt.path}</code>
+			</div>
+			{#if d.project.dbt.problem}
+				<div class="setup" role="status">
+					<p>{d.project.dbt.problem}</p>
+					{#if !d.project.dbt.found}
+						<button onclick={copySetup}>Copy uv sync</button>
+					{/if}
+					<button onclick={recheck} disabled={checking}>{checking ? 'Checking…' : 'Recheck'}</button>
+				</div>
+			{/if}
 			{#if changeSum}
 				<div class="line">
 					<span class="num">{changeSum.label}: {changeSum.changed} changed, {changeSum.downstream} downstream</span>
@@ -152,7 +184,7 @@
 					{#if confirming === verb}
 						<button class="primary" onclick={() => quickRun(verb)} title="Runs dbt {verb} on every node">Confirm {verb} all</button>
 					{:else}
-						<button onclick={() => quickRun(verb)} disabled={!d.project.dbt.found}>{verb}</button>
+						<button onclick={() => quickRun(verb)} disabled={!app.dbtReady}>{verb}</button>
 					{/if}
 				{/each}
 				{#if confirming}<span class="muted">{d.counts.model ?? 0} models, click again to start</span>{/if}
@@ -218,6 +250,7 @@
 		<section>
 			<div class="h">
 				<h2>Recent runs</h2>
+				<a href={runsHref(pid) + '?sources=open'}>Run sources</a>
 				<a href={runsHref(pid)}>All runs</a>
 			</div>
 			{#if home}
@@ -231,7 +264,7 @@
 							<span class="muted num age">{formatDuration(secondsBetween(r.startedAt, r.finishedAt))}</span>
 						</a>
 					{:else}
-						<div class="empty">No runs yet. Type a command below, e.g. <span class="mono">build</span></div>
+						<div class="empty">No runs yet. <a href={runsHref(pid) + '?sources=open'}>Import run history</a> from a mounted folder.</div>
 					{/each}
 				</div>
 			{/if}
@@ -241,6 +274,17 @@
 </div>
 
 <style>
+	.environment code {
+		min-width: 0;
+		color: var(--muted);
+	}
+	.environment:target, .setup {
+		background: var(--raised);
+		border-left: 3px solid var(--warn);
+		padding: 8px;
+		overflow-wrap: anywhere;
+	}
+	.setup p { margin: 0 0 6px; }
 	.page {
 		flex: 1;
 		overflow-y: auto;

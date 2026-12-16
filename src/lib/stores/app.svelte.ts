@@ -59,6 +59,14 @@ class AppState {
 		return l && isShowing(l, this.now) ? l : null;
 	}
 
+	get targetName(): string {
+		return this.detail?.target ?? this.detail?.defaultTarget ?? 'default';
+	}
+
+	get dbtReady(): boolean {
+		return !!this.detail?.project.dbt.found && !this.detail.project.dbt.problem;
+	}
+
 	get runActive(): boolean {
 		const l = this.liveRun;
 		return !!l && !l.finished;
@@ -135,6 +143,10 @@ class AppState {
 		const id = this.projectId;
 		const cmd = command.trim().replace(/^dbt\s+/, '');
 		if (id == null || !cmd) return null;
+		if (!this.dbtReady) {
+			this.error(this.detail?.project.dbt.problem ?? 'Check the dbt environment on Overview.');
+			return null;
+		}
 		try {
 			return await api.runCommand(id, cmd);
 		} catch (e) {

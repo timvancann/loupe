@@ -38,6 +38,7 @@ impl Core {
                     name: r.name,
                     path: r.path,
                     last_scan_at: r.last_scan_at,
+                    last_success_at: r.last_success_at,
                 })
                 .collect()
         })
@@ -104,16 +105,20 @@ impl Core {
         for loc in rows {
             let root = PathBuf::from(&loc.path);
             let r = root.clone();
-            if !blocking(move || r.is_dir()).await? {
-                continue; // "not found, skipped": the list shows exists = false
-            }
-            let mut report = self.scan_location(&rt, &loc.name, root.clone()).await?;
-            // after the runs, so a folder's log finds the run it belongs to
-            let t = self.scan_targets(&rt, &loc.name, root).await?;
-            report.skipped_files += t.skipped_files;
-            if report.first_error.is_none() {
-                report.first_error = t.first_error;
-            }
+            let report = if blocking(move || std::fs::read_dir(r).is_ok()).await? {
+                let mut report = self.scan_location(&rt, &loc.name, root.clone()).await?;
+                // Import runs first so a folder's log finds the run it belongs to.
+                let t = self.scan_targets(&rt, &loc.name, root).await?;
+                report.skipped_files += t.skipped_files;
+                report.first_error = report.first_error.or(t.first_error);
+                report
+            } else {
+                ScanReport {
+                    first_error: Some(format!("{} unavailable. Check the folder or mount and sync again.", loc.name)),
+                    ..ScanReport::default()
+                }
+            };
+            let complete = report.first_error.is_none() && report.skipped_files == 0;
             total.imported += report.imported;
             total.skipped_files += report.skipped_files;
             if total.first_error.is_none() {
@@ -125,7 +130,7 @@ impl Core {
                 serde_json::to_string(&report).unwrap_or_default(),
             );
             self.store
-                .call(move |c| store::set_location_scan(c, id, &name, &at, &json))
+                .call(move |c| store::set_location_scan(c, id, &name, &at, &json, complete))
                 .await?;
         }
         Ok(total)
@@ -613,6 +618,54 @@ mod tests {
             } else {
                 std::fs::copy(e.path(), &dest).unwrap();
             }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_mount_keeps_its_last_success_until_reconnected() {
+        let t = tempfile::tempdir().unwrap();
+        let proj = t.path().join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("dbt_project.yml"), "name: p\nprofile: p\n").unwrap();
+        let core = Core::with_options(
+            Store::open_in_memory().unwrap(),
+            Arc::new(Null),
+            t.path().join("cache"),
+            Duration::from_secs(1),
+            false,
+        );
+        let id = core.add_folder(proj.display().to_string()).await.unwrap()[0].id;
+        for name in ["prod", "ci"] {
+            let mount = t.path().join(name);
+            std::fs::create_dir(&mount).unwrap();
+            core.add_location(id, name.into(), mount.display().to_string())
+                .await
+                .unwrap();
+        }
+        let prod = t.path().join("prod");
+        let parked = t.path().join("offline");
+        core.sync_locations(id).await.unwrap();
+        let locations = core.list_locations(id).await.unwrap();
+        let last = &locations.iter().find(|l| l.name == "prod").unwrap().last_success_at;
+        assert!(last.is_some());
+
+        std::fs::rename(&prod, &parked).unwrap();
+        let report = core.sync_locations(id).await.unwrap();
+        assert!(report.first_error.unwrap().contains("prod"));
+        for location in core.list_locations(id).await.unwrap() {
+            let failed = location.name == "prod";
+            assert_eq!(location.exists, !failed);
+            assert_eq!(location.last_scan.unwrap().first_error.is_some(), failed);
+            if failed {
+                assert_eq!(&location.last_success_at, last);
+            }
+        }
+
+        std::fs::rename(parked, prod).unwrap();
+        assert!(core.sync_locations(id).await.unwrap().first_error.is_none());
+        for location in core.list_locations(id).await.unwrap() {
+            assert!(location.exists);
+            assert_eq!(location.last_success_at, location.last_scan_at);
         }
     }
 

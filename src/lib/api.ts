@@ -981,6 +981,7 @@ export interface ArtifactLocation {
 	/** false: show "not found, skipped". */
 	exists: boolean;
 	lastScanAt: string | null;
+	lastSuccessAt: string | null;
 	lastScan: ScanReport | null;
 }
 

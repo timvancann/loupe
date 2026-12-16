@@ -66,7 +66,8 @@
 
 {#if sources.length > 1}
 	<div class="src">
-		<div class="seg" role="group" aria-label="Source">
+		<span class="muted">History from</span>
+		<div class="seg" role="group" aria-label="History from">
 			{#each sources as s (s)}
 				<button class:on={source === s} onclick={() => (picked = s)}>{s}</button>
 			{/each}
