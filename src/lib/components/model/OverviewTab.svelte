@@ -23,7 +23,7 @@
 	// null while the node's first answer is out: no "Not run yet", nor the previous node's runs
 	let history = $state.raw<NodeHistoryEntry[] | null>(null);
 	const assetId = $derived(node.uniqueId);
-	let picked = $state<string | null>(null);
+	const picked = $derived(app.historySource[pid] === 'all' ? null : app.historySource[pid] ?? null);
 
 	// `?test=<id>` (a test opened from search or a run): that test opened, marked and in view.
 	const marked = $derived(page.url.searchParams.get('test'));
@@ -38,7 +38,6 @@
 		void pid;
 		void assetId;
 		history = null;
-		picked = null;
 		resetView();
 	});
 
@@ -93,7 +92,7 @@
 				<h2>Run duration</h2>
 				{#if trend.sources.length > 1}
 					<label class="muted">History from
-						<select value={trend.source} onchange={(e) => { picked = e.currentTarget.value; resetView(); }}>
+						<select value={trend.source} onchange={(e) => { app.historySource[pid] = e.currentTarget.value; resetView(); }}>
 							{#each trend.sources as source}
 								<option value={source}>{source}</option>
 							{/each}

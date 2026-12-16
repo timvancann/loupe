@@ -64,6 +64,8 @@
 		if (pid == null) return;
 		try {
 			st = await api.setEnvOverride(pid, name, value);
+			app.environmentRevision++;
+			await app.refreshProject();
 			editing = null;
 			error = null;
 			delete revealed[name];

@@ -38,6 +38,7 @@ describe('run sources', () => {
 	it('offers all, local and each location, or nothing without locations', () => {
 		expect(sourceOptions([loc('prod'), loc('ci')])).toEqual(['all', 'local', 'prod', 'ci']);
 		expect(sourceOptions([])).toEqual([]);
+		expect(sourceOptions([], runs)).toEqual(['all', 'local', 'prod', 'ci']);
 	});
 	it('filters by source', () => {
 		expect(filterBySource(runs, 'all')).toHaveLength(3);

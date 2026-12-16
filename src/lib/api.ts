@@ -542,6 +542,10 @@ export interface NodeHistoryEntry {
 }
 
 export interface QueryResult {
+	target: string | null;
+	ranAt: string;
+	deferPath: string | null;
+	relation: string | null;
 	columns: string[];
 	rows: unknown[][];
 	elapsedMs: number;

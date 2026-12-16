@@ -242,6 +242,12 @@ const MIGRATIONS: &[&str] = &[
         json_extract(last_scan_json, '$.skippedFiles') = 0
         AND json_extract(last_scan_json, '$.firstError') IS NULL END;
     "#,
+    // 9: keep invocation failures separate from individual attempts. Revisit Parquet
+    // files once to recover results previously marked seen before they were imported.
+    r#"
+    ALTER TABLE runs ADD COLUMN invocation_failed INTEGER;
+    DELETE FROM location_files WHERE path LIKE '%.parquet';
+    "#,
 ];
 
 /// Freshness checks kept per source table and source.
@@ -733,6 +739,7 @@ pub struct ExternalRun<'a> {
     pub project_id: ProjectId,
     pub source: &'a str,
     pub external_id: &'a str,
+    pub invocation_failed: bool,
     pub command: &'a str,
     pub target: Option<&'a str>,
     pub status: &'a str,
@@ -770,8 +777,8 @@ pub fn insert_external_run(
     let tx = c.transaction()?;
     let n = tx.execute(
         "INSERT OR IGNORE INTO runs (project_id, command, target, deferred, status, started_at,
-            finished_at, counts, total, git_commit, critical_path, source, external_id, git_branch)
-         VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            finished_at, counts, total, git_commit, critical_path, source, external_id, git_branch, invocation_failed)
+         VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             r.project_id,
             r.command,
@@ -786,6 +793,7 @@ pub fn insert_external_run(
             r.source,
             r.external_id,
             r.git_branch,
+            r.invocation_failed,
         ],
     )?;
     if n == 0 {
@@ -795,6 +803,58 @@ pub fn insert_external_run(
     insert_node_results(&tx, run_id, r.project_id, results)?;
     tx.commit()?;
     Ok(true)
+}
+
+/// Replace a single imported result set and its aggregates together. Older databases
+/// cannot distinguish an invocation error from a node error, so preserve that error.
+pub fn merge_external_results(
+    c: &mut Connection,
+    project: ProjectId,
+    source: &str,
+    external: &str,
+    incoming: Vec<NodeResult>,
+    critical: impl FnOnce(&[NodeResult]) -> Vec<String>,
+) -> rusqlite::Result<()> {
+    let tx = c.transaction()?;
+    let (id, failed): (RunId, bool) = tx.query_row(
+        "SELECT id, COALESCE(invocation_failed, status != 'success') FROM runs
+         WHERE project_id=?1 AND source=?2 AND external_id=?3",
+        params![project, source, external],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let old = node_results(&tx, id)?;
+    let rows = crate::locations::scan::reconcile(old.iter().cloned().chain(incoming).collect());
+    if rows == old {
+        return Ok(());
+    }
+    let mut counts = BTreeMap::new();
+    for r in &rows {
+        *counts.entry(&r.status).or_insert(0u32) += 1;
+    }
+    let status = if failed
+        || rows
+            .iter()
+            .any(|r| matches!(r.status.as_str(), "error" | "fail" | "runtime error"))
+    {
+        "error"
+    } else {
+        "success"
+    };
+    let costs = node_costs(&tx, id)?;
+    tx.execute("DELETE FROM node_results WHERE run_id=?1", [id])?;
+    insert_node_results(&tx, id, project, &rows)?;
+    set_node_costs(&tx, id, &costs)?;
+    tx.execute(
+        "UPDATE runs SET status=?2, counts=?3, total=?4, critical_path=?5 WHERE id=?1",
+        params![
+            id,
+            status,
+            serde_json::to_string(&counts).unwrap(),
+            rows.len(),
+            serde_json::to_string(&critical(&rows)).unwrap()
+        ],
+    )?;
+    tx.commit()
 }
 
 // ---- run logs, query cost, freshness history, insights (Wave 6) ----
@@ -1688,6 +1748,7 @@ mod tests {
             project_id: p,
             source: "prod",
             external_id: ext,
+            invocation_failed: true,
             command: "build -s tag:daily",
             target: Some("prod"),
             status: "error",
@@ -1950,7 +2011,11 @@ mod tests {
             c.execute("INSERT INTO artifact_locations (project_id,name,path,last_scan_at,last_scan_json)
                 VALUES (?1,?2,?2,'before',?3)", params![p, name, report]).unwrap();
         }
+        mark_file(&c, p, "results.parquet", 1, 1).unwrap();
+        mark_file(&c, p, "dbt.log", 1, 1).unwrap();
         migrate(&c).unwrap();
+        assert!(!seen_file(&c, p, "results.parquet", 1, 1).unwrap());
+        assert!(seen_file(&c, p, "dbt.log", 1, 1).unwrap());
         set_location_scan(&c, p, "ci", "after", "{}", false).unwrap();
         let rows = list_locations(&c, p).unwrap();
         let ci = rows.iter().find(|r| r.name == "ci").unwrap();

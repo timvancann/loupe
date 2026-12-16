@@ -21,7 +21,7 @@
 	let loadError = $state<string | null>(null);
 	const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 	let filter = $state<'all' | 'success' | 'error' | 'cancelled'>('all');
-	let source = $state('all');
+	const source = $derived(app.historySource[pid] ?? 'all');
 	let active = $state(0);
 	let locations = $state.raw<ArtifactLocation[]>([]);
 	let syncing = $state(false);
@@ -72,10 +72,10 @@
 		);
 	}
 
-	const sources = $derived(sourceOptions(locations));
+	const sources = $derived(sourceOptions(locations, runs));
 	$effect(() => {
 		// a removed location's filter falls back to all
-		if (source !== 'all' && !sources.includes(source)) source = 'all';
+		if (loaded && loadedSourcesFor === pid && !sourceError && !loadError && source !== 'all' && !sources.includes(source)) app.historySource[pid] = 'all';
 	});
 	const lastSync = $derived(locations.length === 1 ? locations[0].lastSuccessAt : null);
 
@@ -131,7 +131,7 @@
 		{#if sources.length}
 			<div class="seg" role="group" aria-label="Filter by source">
 				{#each sources as s (s)}
-					<button class="src" class:on={source === s} onclick={() => ((source = s), (active = 0))}>{s === 'all' ? 'All sources' : s}</button>
+					<button class="src" class:on={source === s} onclick={() => ((app.historySource[pid] = s), (active = 0))}>{s === 'all' ? 'All sources' : s}</button>
 				{/each}
 			</div>
 		{/if}
@@ -150,7 +150,7 @@
 			</span>
 		{/if}
 		<span class="right">
-			<a class="btn" href={insightsHref(pid)} title="Slower, flaky, failing and most expensive nodes over 14 days">Insights</a>
+			<a class="btn" href={insightsHref(pid, source === 'all' ? undefined : source)} title="Slower, flaky, failing and most expensive nodes over 14 days">Insights</a>
 			{#if locations.length}
 				{#if lastSync && !warnings.length && !sourceError}<span class="muted num sync">last success {formatAge(lastSync, app.now)}</span>{/if}
 				<button class="syncbtn" onclick={sync} disabled={syncing}>
@@ -183,7 +183,7 @@
 						<td class="num muted rid">#{r.id}</td>
 						<!-- the command is the row's link; its ::after covers the row, so any click opens the run and Cmd-click opens a tab -->
 						<td class="mono cmd"><a class="rowlink ellipsis" onfocus={() => (active = i)} href={runHref(pid, r.id)}>{r.command}</a></td>
-						<td class="muted">{r.target ?? 'default'}</td>
+						<td class="muted">{r.target ?? 'unknown'}</td>
 						<td>
 							{#if isImported(r)}<span class="chip prod" title="Imported from {r.source}{r.gitBranch ? `, ${r.gitBranch}` : ''}{r.gitSha ? ` at ${r.gitSha.slice(0, 7)}` : ''}">{r.source}</span>
 							{:else if r.deferred}<span class="chip">defer</span>{/if}
@@ -219,7 +219,7 @@
 								<EmptyState
 									title="No runs for this filter"
 									hint="No run matches this status and source."
-									action={{ label: 'Show all runs', onclick: () => ((filter = 'all'), (source = 'all')) }}
+									action={{ label: 'Show all runs', onclick: () => ((filter = 'all'), (app.historySource[pid] = 'all')) }}
 								/>
 							{/if}
 						</td>

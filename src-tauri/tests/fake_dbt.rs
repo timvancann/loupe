@@ -125,6 +125,24 @@ async fn project_detail_and_index() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn typed_flags_match_the_process_and_saved_history() {
+    let (_t, dir, core, sink, id) = setup(false).await;
+    for (flags, deferred) in [
+        ("--target=prod --defer --state dummy", true),
+        ("-t prod --state dummy", false),
+    ] {
+        let cmd = format!("build {flags}");
+        let run = core.run_command(id, cmd.clone()).await.unwrap();
+        wait_finished(&sink, run, Duration::from_secs(10)).await;
+        assert!(calls(&dir).contains(&format!("{cmd} --log-format json")));
+        let runs = core.list_runs(id).await.unwrap();
+        let saved = runs.iter().find(|r| r.id == run).unwrap();
+        assert_eq!(saved.target.as_deref(), Some("prod"));
+        assert_eq!(saved.deferred, deferred);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn build_streams_batches_and_stores_the_run() {
     let (_t, dir, core, sink, id) = setup(false).await;
     core.set_target(id, Some("prod".into())).await.unwrap();
@@ -271,7 +289,7 @@ async fn build_streams_batches_and_stores_the_run() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn second_command_queues_behind_the_first_and_cancel_works() {
-    let (_t, _dir, core, sink, id) = setup(false).await;
+    let (_t, dir, core, sink, id) = setup(false).await;
     let first = core.run_command(id, "run -s a".into()).await.unwrap();
     let second = core.run_command(id, "run -s b".into()).await.unwrap();
     assert!(
@@ -289,10 +307,14 @@ async fn second_command_queues_behind_the_first_and_cancel_works() {
         "queued"
     );
 
+    core.set_target(id, Some("prod".into())).await.unwrap();
     // previews run during the build: show takes no lock (ruling 6)
     let r = core.preview(id, "model.v2demo.a".into(), 10).await.unwrap();
     assert_eq!(r.columns, vec!["id"]);
 
+    assert_eq!(r.target.as_deref(), Some("prod"));
+    assert!(!r.ran_at.is_empty());
+    assert!(r.defer_path.is_none());
     // cancel the first: SIGINT stops it, then the second starts
     let t0 = Instant::now();
     core.cancel_run(first).await.unwrap();
@@ -309,6 +331,20 @@ async fn second_command_queues_behind_the_first_and_cancel_works() {
             .iter()
             .any(|u| u.summary.status == "running"))
         .await
+    );
+    assert!(
+        wait_until(Duration::from_secs(5), || calls(&dir)
+            .contains("run -s b --log-format json --target dev"))
+        .await
+    );
+    assert_eq!(
+        sink.for_run(second)
+            .last()
+            .unwrap()
+            .summary
+            .target
+            .as_deref(),
+        Some("dev")
     );
     core.cancel_run(second).await.unwrap();
     let fin2 = wait_finished(&sink, second, Duration::from_secs(5)).await;
@@ -920,6 +956,8 @@ async fn my_dev_base_merges_what_local_builds_put_in_dev() {
         "build -s good --empty",
         "test",
         "build -s good --target prod",
+        "build -s good --target=prod",
+        "build -s good -t=prod",
     ] {
         run(cmd).await;
     }

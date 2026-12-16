@@ -79,9 +79,55 @@ pub fn subcommand(args: &[String]) -> Option<&str> {
     None
 }
 
+/// Resolve once before queueing. Unknown profiles must not inherit the project's default.
+pub struct ExecutionPlan {
+    pub args: Vec<String>,
+    pub target: Option<String>,
+    pub deferred: bool,
+    pub on_project_target: bool,
+}
+
+pub fn execution_plan(
+    user: &[String],
+    selected: Option<&str>,
+    default: Option<&str>,
+    state: Option<&Path>,
+    favor: bool,
+) -> ExecutionPlan {
+    let foreign = user.iter().any(|a| {
+        matches!(
+            a.split('=').next(),
+            Some("--profile" | "--profiles-dir" | "--project-dir")
+        )
+    });
+    let configured = selected.or(default).filter(|s| !s.is_empty());
+    let fallback = if foreign { selected } else { configured };
+    let (args, deferred) = final_args(user, fallback, state, favor);
+    let target = args
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, a)| {
+            if a == "--target" || a == "-t" {
+                return Some(args.get(i + 1).map(String::as_str).unwrap_or_default());
+            }
+            a.strip_prefix("--target=")
+                .or_else(|| a.strip_prefix("-t="))
+        })
+        .filter(|v| !v.is_empty() && !v.starts_with('-'))
+        .map(str::to_owned);
+    let on_project_target = !foreign && target.is_some() && target.as_deref() == configured;
+    ExecutionPlan {
+        args,
+        target,
+        deferred,
+        on_project_target,
+    }
+}
+
 /// Adds `--log-format json`, `--target` (unless typed) and, for run/build/test/show when defer is
 /// on, `--defer --state <dir>` (unless typed); `favor_state` puts `--favor-state` right after
-/// `--defer`. Returns the args and whether defer was added.
+/// `--defer`. Returns the args and whether defer is enabled.
 pub fn final_args(
     user: &[String],
     target: Option<&str>,
@@ -104,10 +150,20 @@ pub fn final_args(
             args.push(t.into());
         }
     }
-    let mut deferred = false;
+    let mut deferred = user
+        .iter()
+        .rev()
+        .find_map(|a| match a.as_str() {
+            "--defer" | "--defer=true" => Some(true),
+            "--no-defer" | "--defer=false" => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false);
     if let Some(state) = defer_state {
         let sub = subcommand(user).unwrap_or("");
-        if DEFER_COMMANDS.contains(&sub) && !typed(&["--defer", "--state"]) {
+        if DEFER_COMMANDS.contains(&sub)
+            && !typed(&["--defer", "--no-defer", "--state", "--defer-state"])
+        {
             args.push("--defer".into());
             if favor_state {
                 args.push("--favor-state".into());
@@ -286,6 +342,31 @@ mod tests {
         let data: &[u8] = b"one\r\nt\xffo\nthree";
         let got = read_lines(BufReader::new(data)).await;
         assert_eq!(got, vec!["one", "t\u{fffd}o", "three"]);
+    }
+
+    #[test]
+    fn execution_context_matches_argv() {
+        let plan = |s: &str| {
+            execution_plan(
+                &parse_user_command(s).unwrap(),
+                None,
+                Some("dev"),
+                Some(Path::new("/prod")),
+                false,
+            )
+        };
+        for flag in ["--target prod", "--target=prod", "-t prod", "-t=prod"] {
+            let p = plan(&format!("build {flag} --defer --state dummy"));
+            assert_eq!(p.target.as_deref(), Some("prod"));
+            assert!(p.deferred && !p.on_project_target);
+            assert!(!p.args.iter().any(|a| a == "dev"));
+        }
+        assert!(!plan("run --state dummy").deferred);
+        assert!(!plan("run --no-defer").deferred);
+        assert!(plan("build").on_project_target);
+        assert_eq!(plan("run --profile other").target, None);
+        let unknown = execution_plan(&["build".into()], None, None, None, false);
+        assert!(!unknown.on_project_target && unknown.target.is_none());
     }
 
     #[test]

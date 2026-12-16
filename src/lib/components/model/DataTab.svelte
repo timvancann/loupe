@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	import type { QueryResult } from '#lib/api.ts';
 	// The last preview per node and limit is kept for the session.
-	const cache = new Map<string, QueryResult>();
+	const cache = new Map<string, { context: string; result: QueryResult }>();
 	const LIMITS = [100, 500, 1000] as const;
 	let limit = $state<(typeof LIMITS)[number]>(100);
 </script>
@@ -10,6 +10,7 @@
 	import { goto } from '$app/navigation';
 	import { api, SHOW_CANCELLED, type NodeDetail } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
+	import { previewContext, previewMatches } from '#lib/preview.ts';
 	import { formatDuration } from '#lib/format.ts';
 	import { sqlHref } from '#lib/paths.ts';
 	import { selectAllFrom } from '#lib/sqlComplete.ts';
@@ -22,28 +23,41 @@
 	const code = $derived(node.compiledCode ?? node.rawCode);
 	/** one cached preview per node and row limit */
 	const key = $derived(`${pid}\u0000${node.uniqueId}\u0000${limit}`);
+	const target = $derived(app.detail?.target ?? app.detail?.defaultTarget ?? null);
+	const deferPath = $derived(app.detail?.deferEnabled ? app.detail.deferPath : null);
+	const context = $derived(previewContext(key, node, target, deferPath, app.version, app.environmentRevision));
 	let result = $state.raw<QueryResult | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
+	let request = 0;
 
 	$effect(() => {
-		result = cache.get(key) ?? null;
+		const saved = cache.get(key);
+		result = saved?.context === context ? saved.result : null;
 		error = null;
+		loading = false;
+		return () => { request++; };
 	});
 
 	async function preview() {
+		const seq = ++request;
+		const started = context;
 		loading = true;
 		error = null;
-		const k = key;
 		try {
 			const r = await api.preview(pid, node.uniqueId, limit);
-			cache.set(k, r);
-			if (k === key) result = r;
+			if (seq !== request || started !== context) return;
+			if (!previewMatches(r, node, target, deferPath)) {
+				result = null;
+				error = 'The project changed during preview. Refresh the project before previewing again.';
+				return;
+			}
+			cache.set(key, { context: started, result: r });
+			result = r;
 		} catch (e) {
-			// cancelled, or replaced by a preview of another node: keep what was shown
-			if (String(e) !== SHOW_CANCELLED) error = String(e);
+			if (seq === request && started === context && String(e) !== SHOW_CANCELLED) error = String(e);
 		} finally {
-			loading = false;
+			if (seq === request) loading = false;
 		}
 	}
 
@@ -77,7 +91,7 @@
 				{#each LIMITS as l (l)}<option value={l}>{l}</option>{/each}
 			</select>
 		</label>
-		<span class="muted">runs on {app.detail?.adapter ?? 'the warehouse'}</span>
+		<span class="muted">Target {target ?? 'unknown'} · {app.detail?.adapter ?? 'warehouse'}</span>
 		{#if result}<span class="muted num">elapsed {formatDuration(result.elapsedMs / 1000)}, {rowCount(result)}</span>{/if}
 		<span class="end">
 			{#if result}<button onclick={copyCsv} disabled={!result.rows.length}>Copy as CSV</button>{/if}
@@ -87,6 +101,10 @@
 	{#if error}
 		<pre class="err mono">{error}</pre>
 	{:else if result}
+		<div class="stamp muted" title={result.deferPath ?? undefined}>
+			{new Date(result.ranAt).toLocaleString()} · {result.deferPath ? 'Deferred' : 'No defer'} ·
+			{result.relation ? 'Indexed relation ' + result.relation : node.uniqueId}
+		</div>
 		<div class="body"><ResultTable {result} /></div>
 	{:else}
 		<div class="empty">Data is fetched only on request, since it queries the warehouse.</div>
@@ -115,7 +133,13 @@
 		flex: 1;
 		min-height: 0;
 	}
+	.stamp {
+		padding: 4px 16px;
+		font-size: var(--fs-12);
+		overflow-wrap: anywhere;
+	}
 	.bar {
+		flex-wrap: wrap;
 		display: flex;
 		align-items: center;
 		gap: 12px;

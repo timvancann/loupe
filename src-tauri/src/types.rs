@@ -507,6 +507,11 @@ pub struct NodeHistoryEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryResult {
+    pub target: Option<String>,
+    pub ran_at: String,
+    pub defer_path: Option<String>,
+    /// Relation in the index at preview time, not necessarily a materialized table.
+    pub relation: Option<String>,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<serde_json::Value>>,
     pub elapsed_ms: u64,

@@ -12,19 +12,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// The source a page shows first (ruling 12): "prod" when there is one, else "local".
+/// Prefer prod, then local, then the first source with saved results.
 pub(super) fn default_source(sources: &[String]) -> Option<String> {
-    if sources.is_empty() {
-        return None;
-    }
-    Some(
-        if sources.iter().any(|s| s == store::PROD) {
-            store::PROD
-        } else {
-            store::LOCAL
-        }
-        .to_string(),
-    )
+    [store::PROD, store::LOCAL]
+        .into_iter()
+        .find_map(|name| sources.iter().find(|s| *s == name))
+        .or_else(|| sources.first())
+        .cloned()
 }
 
 fn rfc(t: chrono::DateTime<Utc>) -> String {
@@ -66,7 +60,7 @@ pub(super) async fn run_costs(
 
 impl Core {
     /// Per-node trends of one source over the last 14 days against the 14 before (ruling 12).
-    /// `source` None picks prod when there is one, else local.
+    /// `source` None picks prod, local or the first available source.
     pub async fn get_insights(
         self: &Arc<Self>,
         id: ProjectId,
@@ -79,7 +73,18 @@ impl Core {
         let (sources, source, points) = self
             .store
             .call(move |c| {
-                let sources = store::result_sources(c, id)?;
+                let mut sources = store::result_sources(c, id)?;
+                // Explicit filters can legitimately have no results yet.
+                if let Some(name) = &source {
+                    if !sources.contains(name)
+                        && (name == store::LOCAL
+                            || store::list_locations(c, id)?
+                                .iter()
+                                .any(|l| &l.name == name))
+                    {
+                        sources.push(name.clone());
+                    }
+                }
                 let source = source
                     .filter(|s| sources.contains(s))
                     .or_else(|| default_source(&sources))
@@ -191,7 +196,7 @@ mod tests {
             default_source(&s(&["local", "ci"])).as_deref(),
             Some("local")
         );
-        assert_eq!(default_source(&s(&["ci"])).as_deref(), Some("local"));
+        assert_eq!(default_source(&s(&["ci"])).as_deref(), Some("ci"));
         assert_eq!(default_source(&s(&["local"])).as_deref(), Some("local"));
         assert_eq!(default_source(&[]), None);
     }

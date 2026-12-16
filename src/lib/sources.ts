@@ -6,9 +6,11 @@ import type { ArtifactLocation, RunSummary } from './api';
 /** 'all', 'local' or a location name. */
 export type SourceFilter = string;
 
-/** All, local, then each location; empty when there are no locations (no filter shown). */
-export function sourceOptions(locations: ArtifactLocation[]): SourceFilter[] {
-	return locations.length ? ['all', 'local', ...locations.map((l) => l.name)] : [];
+/** Include saved history even after a location is removed. */
+export function sourceOptions(locations: ArtifactLocation[], runs: { source: string }[] = []): SourceFilter[] {
+	const names = new Set([...locations.map((l) => l.name), ...runs.map((r) => r.source)]);
+	names.delete('local');
+	return names.size ? ['all', 'local', ...names] : [];
 }
 
 export function filterBySource<T extends { source: string }>(runs: T[], source: SourceFilter): T[] {

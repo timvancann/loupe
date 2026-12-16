@@ -177,7 +177,7 @@
 			<h1 class="mono ellipsis">{s.command}</h1>
 			<span class="st"><StatusGlyph status={s.status} /> {s.status}</span>
 			<span class="num">{formatDuration(secondsBetween(s.startedAt, s.finishedAt, app.now))}</span>
-			<span class="muted">{s.target ?? 'default target'}</span>
+			<span class="muted">{s.target ?? 'unknown target'}</span>
 			{#if s.deferred}<span class="chip">deferred</span>{/if}
 			{#if imported}<span class="chip prod">{s.source}</span>{/if}
 			{#if s.gitBranch}<span class="mono muted">{s.gitBranch}</span>{/if}

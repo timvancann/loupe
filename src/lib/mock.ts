@@ -1235,13 +1235,22 @@ function withSimChecks(s: FreshnessSeries): FreshnessSeries {
 	return { ...s, points: [...s.points, ...added].slice(-30) };
 }
 
+function mockExecution(command: string) {
+	const target = command.match(/(?:^|\s)(?:--target|-t)(?:=|\s+)(\S+)/)?.[1] ?? selectedTarget ?? 'dev';
+	const deferred = /(?:^|\s)--defer(?:=true)?(?:\s|$)/.test(command) ||
+		(deferSetting.enabled && /^(build|run|test|show|compile)\b/.test(command) &&
+			!/\s--(?:no-defer|defer|state|defer-state)(?:=|\s|$)/.test(command));
+	return { target, deferred };
+}
+
 /** `source freshness [--select source:x.y]`: checks the configured sources in under a second. */
 function simulateFreshness(command: string): number {
 	const id = nextRun++;
 	const picked = /--select\s+source:(\S+)/.exec(command)?.[1];
 	const ids = Object.keys(LOCAL_AGE).filter((u) => !picked || u === `source.jaffle.${picked}`);
 	const t0 = Date.now();
-	const summary: RunSummary = { ...run1, id, command, target: selectedTarget ?? 'dev', status: 'running', startedAt: new Date(t0).toISOString(), finishedAt: null, counts: {}, total: ids.length, firstFailure: null };
+	const { target, deferred } = mockExecution(command);
+	const summary: RunSummary = { ...run1, id, command, target, deferred, status: 'running', startedAt: new Date(t0).toISOString(), finishedAt: null, counts: {}, total: ids.length, firstFailure: null };
 	live = { summary, nodes: Object.fromEntries(ids.map((u) => [u, 'running'])), logTail: [], seq: 0 };
 	const sim: SimRun = { summary, results: new Map(), lines: [logLine(t0, 'info', 'A001', 'MainReportVersion', null, 'Running with dbt-fusion=2.0.15')] };
 	for (const u of ids)
@@ -1277,7 +1286,8 @@ function simulate(command: string): number {
 	if (/^source freshness\b/.test(command)) return simulateFreshness(command);
 	const id = nextRun++;
 	const models = nodes.filter((n) => n.type === 'model');
-	const summary: RunSummary = { ...run1, id, command, target: selectedTarget ?? 'dev', status: 'running', startedAt: new Date().toISOString(), finishedAt: null, counts: {}, total: models.length, firstFailure: null };
+	const { target, deferred } = mockExecution(command);
+	const summary: RunSummary = { ...run1, id, command, target, deferred, status: 'running', startedAt: new Date().toISOString(), finishedAt: null, counts: {}, total: models.length, firstFailure: null };
 	live = { summary, nodes: {}, logTail: [], seq: 0 };
 	const sim: SimRun = { summary, results: new Map(), lines: [logLine(Date.now(), 'info', 'A001', 'MainReportVersion', null, 'Running with dbt-fusion=2.0.15')] };
 	simRuns.set(id, sim);
@@ -2059,7 +2069,8 @@ function mockRows(limit: number): QueryResult {
 		new Date(Date.UTC(2026, 10, 1 + (i % 30))).toISOString().slice(0, 10)
 	]);
 	const columns = ['order_id', 'customer_id', 'amount', 'status', 'comment', 'order_date'];
-	return { columns, rows, elapsedMs: 1840, truncated: n >= limit, limit };
+	return { columns, rows, target: selectedTarget ?? 'dev', ranAt: new Date().toISOString(),
+		deferPath: deferSetting.enabled ? deferSetting.path : null, relation: null, elapsedMs: 1840, truncated: n >= limit, limit };
 }
 
 function mockCompile(sql: string): string {
@@ -2292,8 +2303,10 @@ export async function mockCall<T>(cmd: string, a: Record<string, unknown>): Prom
 			return r(locations);
 		case 'sync_locations':
 			return delay(mockSync() as T, scenario('locations') === 'syncing' ? 4000 : 500);
-		case 'preview':
-			return mockShow('preview', 600, () => mockRows(Number(a.limit) || 100)) as Promise<T>;
+		case 'preview': {
+			const result = { ...mockRows(Number(a.limit) || 100), relation: node(String(a.uniqueId)).relation };
+			return mockShow('preview', 600, () => result) as Promise<T>;
+		}
 		case 'run_sql': {
 			// "slow" in the query takes 6 s (try Cancel), "error" fails like dbt does
 			const sql = String(a.sql);

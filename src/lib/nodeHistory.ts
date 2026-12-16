@@ -50,10 +50,12 @@ function daily(points: { time: number; value: number; status: string }[]) {
 /** The store returns newest first. Only the chart reads left to right in time. */
 export function assetHistory(history: NodeHistoryEntry[], picked: string | null, days: RangeDays = 0, now = Date.now(), zoom: number | null = null) {
 	const available = new Set(history.map((h) => h.source));
+	// Keep an explicit filter even if only other sources ran this asset.
+	if (picked) available.add(picked);
 	const sources = ['prod', ...[...available].filter((s) => s !== 'prod' && s !== 'local').sort(), 'local']
 		.filter((s) => available.has(s));
 	const timed = new Set(history.filter(hasTiming).map((h) => h.source));
-	const source = picked && available.has(picked) ? picked : sources.find((s) => timed.has(s)) ?? sources[0];
+	const source = picked ?? sources.find((s) => timed.has(s)) ?? sources[0];
 	const selected = history.filter((h) => h.source === source);
 	const start = days ? now - days * DAY : -Infinity;
 	const tomorrow = zoom == null ? Infinity : new Date(zoom).setHours(24, 0, 0, 0);

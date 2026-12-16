@@ -27,6 +27,13 @@ it('keeps production timings separate, even when local runs are newer', () => {
 	expect(assetHistory(rows, 'ci').points.map((r) => r.runId)).toEqual([3]);
 });
 
+it('does not substitute production evidence for a selected source without runs', () => {
+	const trend = assetHistory([row('prod', 1, 23)], 'local');
+	expect(trend.sources).toEqual(['prod', 'local']);
+	expect(trend.source).toBe('local');
+	expect(trend.rows).toEqual([]);
+});
+
 it('prefers recorded durations and leaves missing or skipped results in the table', () => {
 	const rows = [row('local', 3, 20), row('prod', 2, null), { ...row('prod', 1, 0), status: 'skipped' }];
 	expect(assetHistory(rows, null).source).toBe('local');

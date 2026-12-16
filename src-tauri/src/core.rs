@@ -149,8 +149,7 @@ struct RunHandle {
     kind: Option<HealthCheckKind>,
     /// The argv dbt is started with (no `dbt`), for deciding about the My dev snapshot.
     args: Vec<String>,
-    /// No `--target` typed, or the typed one is the project's configured target: only then can
-    /// the run update My dev (spec D9).
+    /// Only a known matching project target can update My dev.
     on_project_target: bool,
 }
 
@@ -163,6 +162,14 @@ struct Ctx {
 }
 
 impl Ctx {
+    fn default_target(&self) -> Option<String> {
+        self.env
+            .merged()
+            .remove("DBT_TARGET")
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.profile.as_ref()?.default_target.clone())
+    }
+
     fn target_dir(&self, dir: &Path) -> PathBuf {
         match &self.file {
             Ok(f) => f.target_dir(dir),
@@ -505,7 +512,7 @@ impl Core {
             .call(move |c| store::latest_local_run(c, id))
             .await?;
         let profile = ctx.profile.clone().unwrap_or_default();
-        let chosen = ctx.row.target.clone().or(profile.default_target.clone());
+        let chosen = ctx.row.target.clone().or_else(|| ctx.default_target());
         let adapter = chosen
             .as_ref()
             .and_then(|t| profile.adapters.get(t).cloned())
@@ -534,7 +541,7 @@ impl Core {
             },
             targets: profile.targets,
             target: ctx.row.target.clone(),
-            default_target: profile.default_target,
+            default_target: ctx.default_target(),
             adapter,
             defer_path: ctx.row.defer_path.clone(),
             defer_enabled: ctx.row.defer_enabled,
@@ -1632,23 +1639,18 @@ impl Core {
             DeferMode::Off => (None, false),
             DeferMode::On(folder) => (Some(folder), true),
         };
-        let (args, deferred) = runner::final_args(
+        let runner::ExecutionPlan {
+            args,
+            deferred,
+            target: shown_target,
+            on_project_target,
+        } = runner::execution_plan(
             &user_args,
             ctx.row.target.as_deref(),
+            ctx.default_target().as_deref(),
             defer.as_deref(),
             favor_state,
         );
-        let typed_target = user_args
-            .iter()
-            .position(|a| a == "--target" || a == "-t")
-            .and_then(|i| user_args.get(i + 1).cloned());
-        let configured = ctx
-            .row
-            .target
-            .clone()
-            .or(ctx.profile.as_ref().and_then(|p| p.default_target.clone()));
-        let on_project_target = typed_target.is_none() || typed_target == configured;
-        let shown_target = typed_target.or(configured);
         let (cmd, tgt) = (display.clone(), shown_target.clone());
         let run_id = self
             .store
@@ -1690,13 +1692,13 @@ impl Core {
             cancel: Notify::new(),
             pid: Mutex::new(None),
             kind,
-            args: args.clone(),
+            args,
             on_project_target,
         });
         self.runs.l().insert(run_id, h.clone());
         rt.active.l().push(run_id);
         self.flush(&h, false);
-        tokio::spawn(self.clone().run_task(rt, h, args));
+        tokio::spawn(self.clone().run_task(rt, h, ctx.env));
         Ok(run_id)
     }
 
@@ -1709,7 +1711,7 @@ impl Core {
         }
     }
 
-    async fn run_task(self: Arc<Self>, rt: Arc<ProjectRt>, h: Arc<RunHandle>, args: Vec<String>) {
+    async fn run_task(self: Arc<Self>, rt: Arc<ProjectRt>, h: Arc<RunHandle>, env: Environment) {
         let guard = tokio::select! {
             g = rt.dbt_lock.clone().lock_owned() => Some(g),
             _ = h.cancel.notified() => None,
@@ -1728,7 +1730,7 @@ impl Core {
                 .call(move |c| store::mark_run_started(c, id, &started))
                 .await;
             self.flush(&h, false);
-            exit = self.execute(&rt, &h, &args).await;
+            exit = self.execute(&rt, &h, &env).await;
         }
         self.finish(&rt, &h, exit).await;
         drop(guard);
@@ -1741,16 +1743,9 @@ impl Core {
         self: &Arc<Self>,
         rt: &Arc<ProjectRt>,
         h: &Arc<RunHandle>,
-        args: &[String],
+        env: &Environment,
     ) -> Option<i32> {
-        let ctx = match self.ctx(rt).await {
-            Ok(c) => c,
-            Err(e) => {
-                h.live.l().push_log(e);
-                return None;
-            }
-        };
-        let info = self.dbt_info(&ctx.env, &rt.dir).await;
+        let info = self.dbt_info(env, &rt.dir).await;
         if let Some(p) = info.problem {
             h.live.l().push_log(p);
             return None;
@@ -1759,12 +1754,10 @@ impl Core {
         if h.cancelled.load(Ordering::SeqCst) {
             return None;
         }
-        let mut child = match runner::spawn(&ctx.env.dbt_path, &rt.dir, &ctx.env.dotenv, args) {
+        let mut child = match runner::spawn(&env.dbt_path, &rt.dir, &env.dotenv, &h.args) {
             Ok(c) => c,
             Err(e) => {
-                h.live
-                    .l()
-                    .push_log(runner::start_error(&ctx.env.dbt_path, &e));
+                h.live.l().push_log(runner::start_error(&env.dbt_path, &e));
                 return None;
             }
         };
@@ -2140,7 +2133,9 @@ impl Core {
             }
         };
         let args = ["show", "--select", &selector].map(String::from).to_vec();
-        self.show(&rt, ShowEditor::Preview, args, limit).await
+        let mut result = self.show(&rt, ShowEditor::Preview, args, limit).await?;
+        result.relation = n.relation.clone();
+        Ok(result)
     }
 
     /// Runs the query and records it in the history with its duration and row count (a
@@ -2236,14 +2231,25 @@ impl Core {
             "json".into(),
         ]);
         let defer = ctx.defer_state();
-        let (mut args, _) =
-            runner::final_args(&args, ctx.row.target.as_deref(), defer.as_deref(), false);
+        let plan = runner::execution_plan(
+            &args,
+            ctx.row.target.as_deref(),
+            ctx.default_target().as_deref(),
+            defer.as_deref(),
+            false,
+        );
+        let mut args = plan.args;
         args.extend(self.show_paths(rt.id, editor));
+        let ran_at = now();
         let start = Instant::now();
         let cap = self.capture_show(&ctx, rt, editor, &args).await?;
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let rows = show::parse_output(&cap.stdout, &cap.stderr)?;
         Ok(QueryResult {
+            target: plan.target,
+            ran_at,
+            defer_path: defer.map(|p| p.display().to_string()),
+            relation: None,
             columns: rows.columns,
             // rows that fill the limit are only a lower bound: there may be more
             truncated: rows.rows.len() as u64 >= u64::from(limit),

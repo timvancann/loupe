@@ -21,6 +21,9 @@ class AppState {
 	live = $state.raw<Record<number, LiveState>>({});
 	/** bumped when data may have changed (run finished, index updated): pages refetch */
 	version = $state(0);
+	/** Session-only preferences, independent of the target used to execute dbt. */
+	historySource = $state<Record<number, string>>({});
+	environmentRevision = $state(0);
 	now = $state(Date.now());
 
 	paletteOpen = $state(false);

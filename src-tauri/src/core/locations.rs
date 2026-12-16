@@ -144,12 +144,18 @@ impl Core {
     ) -> R<ScanReport> {
         let id = rt.id;
         let files = blocking(move || scan::find_files(&root)).await?;
+        // A path may be visible through more than one configured source.
+        let file_key = {
+            let name = source.to_string();
+            move |f: &FileRef| format!("parquet:{name}:{}", f.path.display())
+        };
+        let lookup = file_key.clone();
         let new: Vec<FileRef> = self
             .store
             .call(move |c| {
                 let mut out = Vec::new();
                 for f in files {
-                    let p = f.path.display().to_string();
+                    let p = lookup(&f);
                     if !store::seen_file(c, id, &p, f.size, f.mtime)? {
                         out.push(f);
                     }
@@ -237,6 +243,7 @@ impl Core {
                             project_id: id,
                             source: &src,
                             external_id: &inv.invocation_id,
+                            invocation_failed: !inv.status.eq_ignore_ascii_case("success"),
                             command: &command,
                             target: inv.target_name.as_deref(),
                             status: &status,
@@ -256,11 +263,31 @@ impl Core {
                 report.imported += 1;
             }
         }
+        for (external, rows) in plan.updates {
+            let index = index.clone();
+            let src = source.to_string();
+            let results = scan::node_results(&rows, |u| {
+                index
+                    .as_ref()?
+                    .get(u)
+                    .map(|n| (n.name.clone(), n.resource_type.clone()))
+            });
+            self.store
+                .call(move |c| {
+                    store::merge_external_results(c, id, &src, &external, results, |all| {
+                        index
+                            .as_ref()
+                            .map(|ix| critical_path(all, |u| ix.parent_ids(u)))
+                            .unwrap_or_default()
+                    })
+                })
+                .await?;
+        }
         let done = plan.done;
         self.store
             .call(move |c| {
                 for f in done {
-                    store::mark_file(c, id, &f.path.display().to_string(), f.size, f.mtime)?;
+                    store::mark_file(c, id, &file_key(&f), f.size, f.mtime)?;
                 }
                 Ok(())
             })
@@ -487,6 +514,7 @@ mod tests {
         std::fs::create_dir_all(&proj).unwrap();
         std::fs::write(proj.join("dbt_project.yml"), "name: p\nprofile: p\n").unwrap();
         let loc = t.path().join("meta");
+        let db = t.path().join("history.sqlite");
         // two pods; pod-b's results arrive before its invocation file
         invocations(
             &loc.join("pod-a/run/invocations/v1_0.parquet"),
@@ -519,13 +547,16 @@ mod tests {
         std::fs::create_dir_all(loc.join("pod-c/run/results")).unwrap();
         std::fs::write(loc.join("pod-c/run/results/bad.parquet"), b"not parquet").unwrap();
 
-        let core = Core::with_options(
-            Store::open_in_memory().unwrap(),
-            Arc::new(Null),
-            t.path().join("cache"),
-            Duration::from_secs(1),
-            false,
-        );
+        let reopen = || {
+            Core::with_options(
+                Store::open(&db).unwrap(),
+                Arc::new(Null),
+                t.path().join("cache"),
+                Duration::from_secs(1),
+                false,
+            )
+        };
+        let core = reopen();
         let added = core.add_folder(proj.display().to_string()).await.unwrap();
         let id = added[0].id;
         assert!(core
@@ -562,6 +593,9 @@ mod tests {
         assert_eq!(runs.len(), 1);
         let a1 = &runs[0];
         assert_eq!(a1.source, "prod");
+        let local = core.get_insights(id, Some("local".into())).await.unwrap();
+        assert_eq!(local.source, "local");
+        assert!(local.nodes.is_empty());
         assert_eq!(a1.command, "build --select tag:x");
         assert_eq!(a1.status, "error", "a test failed");
         assert_eq!(a1.git_branch.as_deref(), Some("main"));
@@ -609,9 +643,38 @@ mod tests {
         assert!(list[0].last_scan_at.is_some());
         assert_eq!(list[0].last_scan.as_ref().unwrap().imported, 0);
 
+        drop(core);
+        let core = reopen();
+        results(
+            &loc.join("deep/pod-b/run/results/late.parquet"),
+            &[
+                ("b1", "model.p.y", "success", T),
+                ("b1", "model.p.z", "error", T),
+                ("b1", "model.p.z", "error", T),
+            ],
+        );
+        for _ in 0..2 {
+            let report = core.sync_locations(id).await.unwrap();
+            assert_eq!(report.imported, 0);
+            assert_eq!(report.skipped_files, 1);
+            let history = core.node_history(id, "model.p.z".into()).await.unwrap();
+            assert_eq!(history.len(), 1);
+            let runs = core.list_runs(id).await.unwrap();
+            let b = runs.iter().find(|r| r.id != a1.id).unwrap();
+            assert_eq!(b.total, Some(2));
+            assert_eq!(b.status, "error");
+            assert_eq!(b.counts["error"], 1);
+        }
         let list = core.remove_location(id, "prod".into()).await.unwrap();
         assert!(list.is_empty());
         assert_eq!(core.list_runs(id).await.unwrap().len(), 2, "runs stay");
+        core.add_location(id, "ci".into(), loc.display().to_string())
+            .await
+            .unwrap();
+        assert_eq!(core.sync_locations(id).await.unwrap().imported, 2);
+        let history = core.node_history(id, "model.p.z".into()).await.unwrap();
+        assert_eq!(history.len(), 2);
+        assert_ne!(history[0].source, history[1].source);
     }
 
     fn copy_dir(from: &std::path::Path, to: &std::path::Path) {

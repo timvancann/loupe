@@ -16,7 +16,8 @@
 	import QueryId from '#lib/components/runs/QueryId.svelte';
 
 	const pid = $derived(Number(page.params.id));
-	const asked = $derived(page.url.searchParams.get('source'));
+	const asked = $derived(page.url.searchParams.get('source') ??
+		(app.historySource[pid] === 'all' ? null : app.historySource[pid] ?? null));
 	const sort = $derived.by((): InsightSort => {
 		const s = page.url.searchParams.get('sort');
 		return INSIGHT_SORTS.some((x) => x.id === s) ? (s as InsightSort) : 'slower';
@@ -25,7 +26,7 @@
 	let error = $state<string | null>(null);
 
 	$effect(() => {
-		app.crumbs = [{ label: 'Insights', href: insightsHref(pid) }];
+		app.crumbs = [{ label: 'Insights', href: insightsHref(pid, asked ?? undefined) }];
 	});
 	$effect(() => {
 		void app.version;
@@ -34,6 +35,7 @@
 		api.getInsights(id, src).then(
 			(d) => {
 				if (id === pid && src === asked) {
+					if (src && d.source === src) app.historySource[id] = src;
 					data = d;
 					error = null;
 				}

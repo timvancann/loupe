@@ -256,6 +256,8 @@ pub fn timing_span(timing: Option<&str>) -> (Option<String>, Option<String>) {
 pub struct Plan {
     /// Importable invocations not yet stored, each with its results.
     pub runs: Vec<(Invocation, Vec<ResultRow>)>,
+    /// Results for an invocation whose metadata file may already be marked done.
+    pub updates: Vec<(String, Vec<ResultRow>)>,
     /// Files whose rows are all accounted for (ruling 11): an invocation file once each of its
     /// invocations is skipped, stored or has results here; a results file once each of its
     /// invocations is known.
@@ -295,6 +297,7 @@ pub fn plan(files: Vec<(FileRef, FileData)>, stored: impl Fn(&str) -> bool) -> P
             }
         }
     }
+    out.updates = results.into_iter().filter(|(id, _)| stored(id)).collect();
     let imported: HashSet<&str> = out
         .runs
         .iter()
@@ -352,7 +355,7 @@ pub fn node_results(
     rows: &[ResultRow],
     name_of: impl Fn(&str) -> Option<(String, String)>,
 ) -> Vec<NodeResult> {
-    let mut out: Vec<NodeResult> = rows
+    let out: Vec<NodeResult> = rows
         .iter()
         .map(|r| {
             let (started_at, completed_at) = timing_span(r.timing.as_deref());
@@ -376,6 +379,38 @@ pub fn node_results(
             }
         })
         .collect();
+    reconcile(out)
+}
+
+/// A later timed attempt wins. For equal or missing times prefer failures, then break
+/// ties by content so changing file order or repeating a scan cannot change history.
+pub fn reconcile(rows: Vec<NodeResult>) -> Vec<NodeResult> {
+    fn rank(r: &NodeResult) -> (Option<DateTime<Utc>>, bool, String) {
+        let at = r
+            .completed_at
+            .as_deref()
+            .and_then(crate::util::parse_ts)
+            .or_else(|| r.started_at.as_deref().and_then(crate::util::parse_ts));
+        (
+            at,
+            matches!(r.status.as_str(), "error" | "fail" | "runtime error"),
+            serde_json::to_string(r).unwrap_or_default(),
+        )
+    }
+    let mut best = HashMap::new();
+    for row in rows {
+        match best.entry(row.unique_id.clone()) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(row);
+            }
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                if slot.get() != &row && rank(&row) > rank(slot.get()) {
+                    slot.insert(row);
+                }
+            }
+        }
+    }
+    let mut out: Vec<_> = best.into_values().collect();
     out.sort_by(|a, b| {
         a.started_at
             .cmp(&b.started_at)
@@ -644,6 +679,22 @@ mod tests {
         );
         assert!(p.runs.is_empty());
         assert_eq!(p.done.len(), 1);
+    }
+
+    #[test]
+    fn retries_are_order_independent() {
+        let mut a = res("a");
+        a.timing = Some(T.into());
+        a.status = "error".into();
+        let mut b = a.clone();
+        b.status = "success".into();
+        for rows in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
+            let nodes = node_results(&rows, |_| None);
+            assert_eq!(nodes.len(), 1);
+            assert_eq!(nodes[0].status, "error");
+        }
+        b.timing = Some(T.replace("2026", "2027"));
+        assert_eq!(node_results(&[b, a], |_| None)[0].status, "success");
     }
 
     #[test]
