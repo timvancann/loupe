@@ -1,0 +1,251 @@
+<script lang="ts">
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import { app } from '#lib/stores/app.svelte.ts';
+	import { fullCrumbs, onlySelf, type Crumb } from '#lib/stores/crumbs.ts';
+	import { rememberPage } from '#lib/recent.ts';
+	import { keysText } from '#lib/keys.ts';
+	import { changesHref, healthHref, homeHref, lineageHref, runsHref, sqlHref } from '#lib/paths.ts';
+	import ProjectSwitcher from './ProjectSwitcher.svelte';
+	import RunPill from './RunPill.svelte';
+
+	const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+	const pid = $derived(app.projectId);
+	const onProject = $derived(page.url.pathname.startsWith('/project/'));
+	const path = $derived(page.url.pathname);
+	const crumbs = $derived(pid != null ? fullCrumbs(path, pid, app.crumbs) : app.crumbs);
+	// on a section page its own crumb alone repeats the active tab: show none
+	const shown = $derived(onlySelf(crumbs, path) ? [] : crumbs);
+	const keysOf = (id: string) => keysText(id, isMac);
+
+	// Back and forward are off at the ends of history, where the webview tells (Navigation API).
+	type Nav = EventTarget & { canGoBack: boolean; canGoForward: boolean };
+	const nav = typeof window !== 'undefined' ? ((window as unknown as { navigation?: Nav }).navigation ?? null) : null;
+	let canBack = $state(true);
+	let canForward = $state(true);
+	const syncHistory = () => {
+		if (!nav) return;
+		canBack = nav.canGoBack;
+		canForward = nav.canGoForward;
+	};
+	$effect(() => {
+		syncHistory();
+		nav?.addEventListener('currententrychange', syncHistory);
+		return () => nav?.removeEventListener('currententrychange', syncHistory);
+	});
+	afterNavigate(syncHistory);
+
+	// A page's crumbs belong to it: drop them when leaving, so the next page never shows the last one's.
+	beforeNavigate(({ from, to }) => {
+		if (from?.url.pathname !== to?.url.pathname) app.crumbs = [];
+	});
+
+	// Remember the page for the palette's recent list, once it names itself: its own crumbs, or a
+	// section page's crumb (not the section crumb a sub-page shows before its own arrive).
+	$effect(() => {
+		const last = crumbs.at(-1);
+		if (pid == null || !last || !path.startsWith(homeHref(pid))) return;
+		if (!app.crumbs.length && !onlySelf(crumbs, path)) return;
+		rememberPage(pid, {
+			href: path,
+			label: last.label,
+			trail: crumbs
+				.slice(0, -1)
+				.map((c) => c.label)
+				.join(' / ')
+		});
+	});
+
+	/** A folder crumb scopes the sidebar to its folder, opening the sidebar if needed. */
+	function reveal(c: Crumb) {
+		if (!c.reveal) return;
+		app.treeScope = c.reveal;
+		if (!app.sidebarVisible) app.sidebarPref = 'open';
+	}
+</script>
+
+<header>
+	{#if onProject && pid != null}
+		<div class="history">
+			<button class="ghost hist" onclick={() => history.back()} disabled={!canBack} title="Back ({keysOf('back')})" aria-label="Back">
+				<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.5 2.5L4 6l3.5 3.5" /></svg>
+			</button>
+			<button class="ghost hist" onclick={() => history.forward()} disabled={!canForward} title="Forward ({keysOf('forward')})" aria-label="Forward">
+				<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5L8 6 4.5 9.5" /></svg>
+			</button>
+		</div>
+		<ProjectSwitcher />
+		<nav aria-label="Project">
+			<a href={homeHref(pid)} class:on={path === homeHref(pid)} aria-current={path === homeHref(pid) ? 'page' : undefined}><span>Overview</span></a>
+			<a href={runsHref(pid)} class:on={path.startsWith(runsHref(pid))} aria-current={path.startsWith(runsHref(pid)) ? 'page' : undefined}><span>Runs</span></a>
+			<a href={sqlHref(pid)} class:on={path === sqlHref(pid)} aria-current={path === sqlHref(pid) ? 'page' : undefined}><span>SQL</span></a>
+			<a href={lineageHref(pid)} class:on={path === lineageHref(pid)} aria-current={path === lineageHref(pid) ? 'page' : undefined}><span>Lineage</span></a>
+			<a href={changesHref(pid)} class:on={path === changesHref(pid)} aria-current={path === changesHref(pid) ? 'page' : undefined}><span>Changes</span></a>
+			<a href={healthHref(pid)} class:on={path === healthHref(pid)} aria-current={path === healthHref(pid) ? 'page' : undefined}><span>Health</span></a>
+		</nav>
+		<ol class="crumbs ellipsis">
+			{#each shown as c, i (i)}
+				{@const last = i === shown.length - 1}
+				<li class:last>
+					{#if c.href}
+						<a href={c.href} aria-current={last ? 'page' : undefined}>{c.label}</a>
+					{:else if c.reveal}
+						<button class="crumb" onclick={() => reveal(c)} title="Show {c.reveal.label} in the sidebar">{c.label}</button>
+					{:else}
+						{c.label}
+					{/if}
+				</li>
+			{/each}
+		</ol>
+	{:else}
+		<a class="brand" href="/">loupe</a>
+		<div class="spacer"></div>
+	{/if}
+	{#if onProject}
+		<button class="search" onclick={() => app.openPalette()}>
+			<span>Search</span><kbd>{keysOf('search')}</kbd>
+		</button>
+		<RunPill />
+	{/if}
+</header>
+
+<style>
+	header {
+		height: var(--bar-h);
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 8px;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface);
+		min-width: 0;
+	}
+	.brand {
+		font-weight: 600;
+		color: var(--text);
+		padding: 0 8px;
+	}
+	.spacer {
+		flex: 1;
+	}
+	/* Tabs: hover fills the label, the active one gets the tab bar's own underline. */
+	nav {
+		display: flex;
+		align-self: stretch;
+		gap: 2px;
+		flex: none;
+		padding-right: 8px;
+		margin-right: 4px;
+		border-right: 1px solid var(--border);
+		/* the divider stops short of the header's edges */
+		margin-block: 8px;
+	}
+	nav a {
+		display: flex;
+		align-items: center;
+		margin-block: -8px;
+		color: var(--text);
+		cursor: pointer;
+		border-bottom: 2px solid transparent;
+		border-top: 2px solid transparent;
+	}
+	nav a span {
+		padding: 3px 8px;
+		border-radius: var(--radius);
+	}
+	nav a:hover {
+		text-decoration: none;
+	}
+	nav a:hover span {
+		background: var(--raised);
+	}
+	nav a.on {
+		font-weight: 600;
+		border-bottom-color: var(--text);
+	}
+	nav a:focus-visible {
+		outline: none;
+	}
+	nav a:focus-visible span {
+		outline: 2px solid var(--accent);
+	}
+	.crumbs {
+		flex: 1;
+		display: flex;
+		list-style: none;
+		margin: 0;
+		padding: 0 0 0 4px;
+		color: var(--muted);
+	}
+	.crumbs li {
+		flex: none;
+		white-space: nowrap;
+	}
+	.crumbs li.last {
+		flex: 0 1 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--text);
+	}
+	.crumbs li + li::before {
+		content: '/';
+		padding: 0 6px;
+		color: var(--muted);
+	}
+	.crumbs a,
+	.crumb {
+		color: var(--muted);
+	}
+	.crumbs li.last a {
+		color: var(--text);
+	}
+	.crumb {
+		height: auto;
+		padding: 0;
+		border: none;
+		background: none;
+		font: inherit;
+	}
+	.crumb:hover:not(:disabled) {
+		background: none;
+		text-decoration: underline;
+	}
+	.history {
+		display: flex;
+		flex: none;
+	}
+	.hist {
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+	}
+	.hist svg {
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.hist:hover:not(:disabled) svg {
+		stroke: var(--text);
+	}
+	.search {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 24px;
+		color: var(--muted);
+		background: var(--bg);
+		width: 180px;
+		justify-content: space-between;
+	}
+	@media (max-width: 960px) {
+		.search {
+			width: auto;
+			gap: 8px;
+		}
+	}
+</style>

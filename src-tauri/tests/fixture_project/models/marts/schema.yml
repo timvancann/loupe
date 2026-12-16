@@ -1,0 +1,30 @@
+models:
+  - name: orders
+    description: Orders with their total revenue.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_type: integer
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: revenue
+        description: Sum of all payments for the order.
+
+unit_tests:
+  - name: test_orders_revenue
+    model: orders
+    given:
+      - input: ref('stg_orders')
+        rows:
+          - {order_id: 1, customer: a, status: placed}
+      - input: ref('stg_payments')
+        rows:
+          - {payment_id: 1, order_id: 1, amount: 3}
+          - {payment_id: 2, order_id: 1, amount: 4}
+    expect:
+      rows:
+        - {order_id: 1, revenue: 7}

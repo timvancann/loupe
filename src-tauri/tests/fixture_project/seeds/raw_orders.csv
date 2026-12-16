@@ -1,0 +1,4 @@
+id,customer,status
+1,alice,shipped
+2,bob,placed
+3,carol,returned

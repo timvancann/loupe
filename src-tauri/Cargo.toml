@@ -1,0 +1,47 @@
+[package]
+name = "loupe"
+version = "0.1.0"
+description = "A local viewer and runner for dbt projects"
+authors = ["Tim van Cann"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "loupe_lib"
+# Only rlib: staticlib and cdylib are for Tauri's mobile targets, and a cdylib breaks the
+# windows-gnu link (more than 65535 DLL exports).
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+serde_yaml_ng = "0.10"
+shell-words = "1"
+tokio = { version = "1", features = ["process", "sync", "time", "io-util", "rt-multi-thread", "macros", "fs"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+parquet = { version = "57", default-features = false, features = ["snap", "zstd"] }
+notify = "8"
+dotenvy = "0.15"
+nucleo-matcher = "0.3"
+libc = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+toml = "1"
+tar = { version = "0.4", default-features = false }
+walkdir = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+dunce = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+# Writing parquet fixtures in tests (locations scan). Never in the app build.
+arrow = { version = "57", default-features = false }
+parquet = { version = "57", default-features = false, features = ["arrow", "snap", "zstd"] }

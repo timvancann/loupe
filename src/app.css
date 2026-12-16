@@ -1,0 +1,353 @@
+/* loupe tokens: UX doc §4. Theme follows the OS. */
+:root {
+	color-scheme: light dark;
+	--bg: #f8f8f7;
+	--surface: #ffffff;
+	--raised: #e6e8e7;
+	--border: #cfd4d2;
+	/* row dividers in lists and tables; --border stays for structure (panels, headers) */
+	--border-subtle: #e4e7e5;
+	--text: #1a1d20;
+	--muted: #626970;
+	--accent: #2f62c9;
+	/* fill behind white text (the "prod" chip); the dark accent is too light for white */
+	--accent-fill: #2f62c9;
+	--ok: #0b7f62;
+	--err: #c93a32;
+	--warn: #9a6a00;
+	/* categorical lens colours */
+	--cat-1: #3a7bd5;
+	--cat-2: #c9651f;
+	--cat-3: #21996a;
+	--cat-4: #6f4a99;
+	--cat-5: #a8447a;
+	--cat-6: #8a919b;
+	/* tests and unit tests (resource type colours, see TYPE_TONES) */
+	--cat-7: #167d8c;
+	--cat-8: #5b6b8c;
+	--tint: 18%;
+
+	/* type scale: body is 13, mono and secondary text 12, chips and keycaps 11 */
+	--fs-11: 11px;
+	--fs-12: 12px;
+	--fs-13: 13px;
+	--fs-15: 15px;
+	--fs-18: 18px;
+
+	--font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+	--radius: 4px;
+	--shadow-overlay: 0 10px 32px rgba(20, 22, 25, 0.18), 0 1px 3px rgba(20, 22, 25, 0.08);
+	--row: 28px;
+	--table-row: 24px;
+	--bar-h: 36px;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #141619;
+		--surface: #1b1e22;
+		--raised: #2b3036;
+		--border: #393f46;
+		--border-subtle: #272b31;
+		--text: #e4e7ea;
+		--muted: #959da6;
+		--accent: #7da3f2;
+		--accent-fill: #3b6ad1;
+		--ok: #3dbe93;
+		--err: #f26d64;
+		--warn: #e6b23e;
+		--cat-1: #5e95ea;
+		--cat-2: #eb9550;
+		--cat-3: #3fbf8e;
+		--cat-4: #c7a8f2;
+		--cat-5: #ec8fbb;
+		--cat-6: #7d858f;
+		--cat-7: #5ad9dc;
+		--cat-8: #8fa0c4;
+		--tint: 24%;
+		--shadow-overlay: 0 10px 32px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-ui);
+	font-size: var(--fs-13);
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+	overflow: hidden;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: none;
+}
+a:hover {
+	text-decoration: underline;
+}
+
+h1,
+h2,
+h3 {
+	margin: 0;
+}
+h2 {
+	font-size: var(--fs-15);
+	font-weight: 600;
+}
+
+.mono {
+	font-family: var(--font-mono);
+	font-size: var(--fs-12);
+}
+.muted {
+	color: var(--muted);
+}
+.num {
+	font-variant-numeric: tabular-nums;
+}
+.ellipsis {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+
+button,
+select,
+input,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	height: 26px;
+	padding: 0 10px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+button:hover:not(:disabled) {
+	background: var(--raised);
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+button.primary {
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--bg);
+	font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+	background: var(--text);
+	opacity: 0.88;
+}
+button.ghost {
+	background: transparent;
+	border-color: transparent;
+}
+button.ghost:hover:not(:disabled) {
+	background: var(--raised);
+}
+
+input[type='text'],
+input[type='search'],
+input[type='number'],
+select {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	height: 26px;
+	padding: 0 8px;
+	min-width: 0;
+}
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -1px;
+}
+
+/* Keycaps: a filled key with a deeper bottom edge, so they never read as a chip. */
+kbd {
+	display: inline-block;
+	font-family: var(--font-mono);
+	font-size: var(--fs-11);
+	line-height: 14px;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: 3px;
+	padding: 0 4px;
+	vertical-align: 1px;
+}
+/* dark: the surface fill barely lifts off the page, so a keycap takes the raised fill */
+@media (prefers-color-scheme: dark) {
+	kbd {
+		background: var(--raised);
+		border-color: #4a515a;
+	}
+}
+
+/* Tags (materialization, origin, flags): fill only, no border. */
+.chip {
+	display: inline-flex;
+	align-items: center;
+	height: 18px;
+	padding: 0 6px;
+	border: none;
+	border-radius: var(--radius);
+	background: var(--raised);
+	font-size: var(--fs-11);
+	color: var(--muted);
+	white-space: nowrap;
+}
+/* The one loud chip: a run or result that came from production. */
+.chip.prod {
+	background: var(--accent-fill);
+	color: #fff;
+	font-weight: 500;
+}
+
+/* git letters (A, M, D, R): coloured mono text, no box. The letter carries the meaning. */
+.git {
+	font-family: var(--font-mono);
+	font-size: var(--fs-12);
+	font-weight: 500;
+	color: var(--muted);
+}
+.git.A {
+	color: var(--ok);
+}
+.git.D {
+	color: var(--err);
+}
+.git.M {
+	color: var(--warn);
+}
+.git.R {
+	color: var(--accent);
+}
+
+/* Segmented control: selection is a raised fill plus weight, never a coloured bar. */
+.seg {
+	display: inline-flex;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	padding: 1px;
+	gap: 1px;
+}
+.seg button {
+	border: none;
+	height: 22px;
+	padding: 0 8px;
+	background: transparent;
+	color: var(--muted);
+	border-radius: 3px;
+}
+.seg button.on {
+	background: var(--raised);
+	color: var(--text);
+	font-weight: 600;
+}
+
+/* Page tabs: the active tab has an underline (allowed: a tab bar's own underline). */
+.tabs {
+	display: flex;
+	gap: 16px;
+	border-bottom: 1px solid var(--border);
+	padding: 0 16px;
+}
+.tabs button {
+	border: none;
+	background: none;
+	height: 32px;
+	padding: 0 2px;
+	border-radius: 0;
+	color: var(--muted);
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+}
+.tabs button:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
+}
+.tabs button.on {
+	color: var(--text);
+	font-weight: 600;
+	border-bottom-color: var(--text);
+}
+
+/* Data tables */
+table.grid {
+	width: 100%;
+	border-collapse: collapse;
+}
+table.grid th {
+	text-align: left;
+	font-weight: 600;
+	color: var(--muted);
+	font-size: var(--fs-12);
+	height: var(--table-row);
+	padding: 0 8px;
+	border-bottom: 1px solid var(--border);
+	white-space: nowrap;
+	position: sticky;
+	top: 0;
+	background: var(--bg);
+}
+table.grid td {
+	height: var(--table-row);
+	padding: 0 8px;
+	border-bottom: 1px solid var(--border-subtle);
+	vertical-align: middle;
+}
+table.grid tr.sel td {
+	background: var(--raised);
+}
+table.grid tr.click {
+	cursor: pointer;
+}
+table.grid tr.click:hover td {
+	background: var(--raised);
+}
+
+.empty {
+	color: var(--muted);
+	padding: 24px 16px;
+}
+.notice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--muted);
+	min-height: 28px;
+}
+/* the explanation in a notice wraps rather than being cut off; actions stay on the right */
+.notice .reason {
+	flex: 1;
+	min-width: 0;
+	font-size: var(--fs-12);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.notice button {
+	flex: none;
+}

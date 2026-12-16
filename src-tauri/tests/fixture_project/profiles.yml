@@ -1,0 +1,11 @@
+loupe_fixture:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: fixture.duckdb
+      threads: 2
+    ci:
+      type: duckdb
+      path: fixture_ci.duckdb
+      threads: 1

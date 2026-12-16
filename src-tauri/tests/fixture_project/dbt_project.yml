@@ -1,0 +1,13 @@
+name: loupe_fixture
+version: "1.0"
+profile: loupe_fixture
+
+on-run-start:
+  - "create table if not exists main.raw_payments as select * from (values (1, 1, 10), (2, 2, 25), (3, 3, 5)) t(id, order_id, amount)"
+
+models:
+  loupe_fixture:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

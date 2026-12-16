@@ -1,0 +1,20 @@
+sources:
+  - name: raw
+    schema: main
+    tables:
+      - name: raw_payments
+        description: Payments as they arrive from the payment provider.
+
+models:
+  - name: stg_orders
+    description: One row per order, cleaned up.
+    columns:
+      - name: order_id
+        description: Primary key of the order.
+        data_tests: [not_null, unique]
+      - name: status
+        description: Fulfilment status, one of placed, shipped or returned.
+  - name: stg_payments
+    columns:
+      - name: payment_id
+        data_tests: [unique]

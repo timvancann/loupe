@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>loupe review</title>
+<meta name="claude:search" content="A design and UX review of loupe, a desktop app for dbt projects, combining six focused reviews into one ranked list. It opens with an impact versus ease map of the main fixes, a before and after diagram of the path from a failed model to its cause, colour swatches that show clashing status and type colours, and a flow diagram of a proposed compare-with-production data diff. Below that are the detailed findings per area: visual design, navigation, model page and lineage, runs and health, and daily workflow.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15181b,#e6e9ec);--mut:light-dark(#5b636b,#9aa3ac);
+--rule:light-dark(#e4e7e9,#2a2f35);--soft:light-dark(#f4f5f6,#1a1d21);
+--blue:light-dark(#2f62c9,#7da3f2);--band:light-dark(#2f62c9,#1b2c55);--bandink:#ffffff;
+--red:light-dark(#c93a32,#f26d64);--ok:light-dark(#0b7f62,#3dbe93);--warn:light-dark(#9a6a00,#e6b23e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}code,.mono{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:.86em}
+code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+header{background:var(--band);color:var(--bandink)}
+header h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 18px;font-weight:700;letter-spacing:-.01em}
+header p{max-width:68ch;margin:0 0 12px;font-size:17px}
+header .meta{opacity:.82;font-size:14px}
+.top{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+.order{list-style:none;margin:0;padding:0;counter-reset:o}
+.order li{counter-increment:o;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid rgba(255,255,255,.28)}
+.order li::before{content:counter(o);font-weight:700;color:#fff;font-size:18px;line-height:1.3}
+.order b{display:block}
+.order span{color:rgba(255,255,255,.86);font-size:15px}
+nav.scroll{display:flex;gap:6px;white-space:nowrap;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+nav a{color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:6px;font-size:15px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{background:var(--soft);outline:2px solid transparent}
+a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+h2{font-size:clamp(26px,3.4vw,34px);line-height:1.1;margin:0 0 10px;font-weight:700}
+h3{font-size:19px;margin:0 0 6px;font-weight:600}
+.lead{max-width:72ch;color:var(--mut);margin:0 0 22px}
+section+section{border-top:1px solid var(--rule)}
+figure{margin:0}
+figcaption{color:var(--mut);font-size:14px;margin-top:10px;max-width:72ch}
+.fig{overflow-x:auto}
+.fig svg{display:block;width:100%;height:auto;color:var(--ink)}
+.q svg{min-width:640px}.flow svg{min-width:720px}
+.tag{display:inline-block;font:500 12px/1 'IBM Plex Mono',monospace;padding:4px 6px;border-radius:4px;background:var(--soft);color:var(--mut);vertical-align:2px;margin-left:6px}
+.tag.S{color:var(--ok)}.tag.M{color:var(--warn)}.tag.L{color:var(--red)}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:0 40px}
+.it{padding:16px 0;border-top:1px solid var(--rule)}
+.it p{margin:6px 0 0;font-size:15.5px}
+.it .why{color:var(--mut)}
+.it .ev{display:block;margin-top:8px;color:var(--mut);font-size:13px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.sw{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.pair{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px;align-items:center;font-size:15px}
+.chip{width:44px;height:28px;border-radius:5px}
+.pair .mono{color:var(--mut)}
+.bars{display:grid;gap:12px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 3em}.bar .lbl{grid-column:1/-1}}
+.trk{height:14px;background:var(--soft);border-radius:3px}
+.trk i{display:block;height:100%;border-radius:3px;background:var(--mut)}
+.bar.pick .trk i{background:var(--blue)}.bar.pick .lbl{font-weight:600}
+.num{font:500 15px 'IBM Plex Mono',monospace;text-align:end}
+.note{font-size:14px;color:var(--mut)}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.steps li{display:grid;grid-template-columns:2em minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--rule);font-size:15.5px}
+.steps li b{color:var(--blue)}
+.big{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1;color:var(--blue)}
+.kpis{display:flex;flex-wrap:wrap;gap:28px 48px;margin:6px 0 26px}
+.kpis div span{display:block;color:var(--mut);font-size:14px;max-width:20ch;margin-top:6px}
+footer{color:var(--mut);font-size:14px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap top">
+  <div>
+   <h1>loupe tells you something failed, but rarely why</h1>
+   <p>Six focused reviews of loupe (visual design, navigation, model page and lineage, runs and health, daily workflow, and one new feature) agree on one thing. Four of them found the same gap independently: error messages, failing tests and failed runs are shown as a status, but the message and the next step are two to five clicks away or missing.</p>
+   <p>The best new feature is a data diff on the Changes page: compare each changed model with production, row by row. A Claude Code integration comes after it, as a small add-on.</p>
+   <p class="meta">13 December 2026. Based on screenshots of the mock build, the source at commit 33d0fe0 and research into dbt Cloud, Dagster, Elementary, Recce, Linear and others. Nothing was changed in the code.</p>
+  </div>
+  <div>
+   <ol class="order">
+    <li><div><b>Make failures lead to their cause</b><span>Messages on every failure, one deep link, failed runs open on the failures, Retry failed.</span></div></li>
+    <li><div><b>Fix the colours</b><span>A real red for error; resource-type icons in grey outside the lineage graph.</span></div></li>
+    <li><div><b>Unblock SQL during runs, real notifications</b><span>Two small fixes that remove the most frequent waits.</span></div></li>
+    <li><div><b>Compare with prod on Changes</b><span>The new feature. Write a short spec first.</span></div></li>
+    <li><div><b>Then the rest</b><span>Live timeline, Cmd+K, model page order, trends.</span></div></li>
+   </ol>
+  </div>
+ </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+ <a href="#map">Priority map</a><a href="#failures">Failures</a><a href="#feature">New feature</a><a href="#visual">Visual design</a><a href="#nav">Navigation</a><a href="#model">Model and lineage</a><a href="#runs">Runs and health</a><a href="#workflow">Workflow</a><a href="#caveats">Caveats</a>
+</nav>
+
+<section class="band" id="map"><div class="wrap">
+ <h2>Twelve fixes, by impact and ease</h2>
+ <p class="lead">Top right is where to start. The two blue items are the ones the whole review turns on: error messages everywhere, and the compare-with-prod feature, which is high impact but needs real work.</p>
+ <figure>
+  <div class="fig q">
+  <svg viewBox="0 0 760 500" role="img" aria-labelledby="q-title q-desc">
+   <title id="q-title">loupe fixes by impact and ease</title>
+   <desc id="q-desc">Twelve proposed fixes placed by impact (up) and ease (right); showing error messages and the compare-with-prod feature are highlighted.</desc>
+   <defs><marker id="qa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g stroke="currentColor" stroke-opacity=".35" stroke-width="1" fill="none">
+    <line x1="340" y1="440" x2="340" y2="52" marker-end="url(#qa)"/>
+    <line x1="60" y1="250" x2="660" y2="250" marker-end="url(#qa)"/>
+   </g>
+   <g font-family="IBM Plex Sans, sans-serif" font-size="13" fill="var(--mut)">
+    <text x="340" y="40" text-anchor="middle">Impact</text>
+    <text x="672" y="254">Ease</text>
+    <text x="620" y="70" text-anchor="end" font-weight="600" fill="var(--blue)">Do first</text>
+    <text x="72" y="70">Plan and spec</text>
+    <text x="620" y="430" text-anchor="end">Quick polish</text>
+    <text x="72" y="430">Later</text>
+   </g>
+   <g id="qpts" font-family="IBM Plex Sans, sans-serif" font-size="13"></g>
+  </svg>
+  </div>
+  <figcaption>Placement is a judgement from the six reviews, not a measurement. Ease folds in the effort estimates (S, M, L) and how much of the data loupe already has.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="failures"><div class="wrap">
+ <h2>A failure should be one click from its cause</h2>
+ <p class="lead">Navigation, model page, runs and workflow reviewers each walked "fct_orders failed last night, find why" and hit the same wall. The run results already hold the message and failure count; the model page, test rows and run list just don't show them, and the run page keeps its tab and selection out of the URL so nothing can link to a single result.</p>
+ <div class="kpis">
+  <div><div class="big">5+</div><span>steps today, with one dead end</span></div>
+  <div><div class="big">1</div><span>click after the change</span></div>
+  <div><div class="big">4 of 6</div><span>reviewers ranked it first</span></div>
+ </div>
+ <figure>
+  <div class="fig flow">
+  <svg viewBox="0 0 760 300" role="img" aria-labelledby="f-title f-desc">
+   <title id="f-title">From a failed model to its cause, today and proposed</title>
+   <desc id="f-desc">Today it takes five steps from the model header to the error message; with a deep link the error is shown on the model and one click opens the result with retry actions.</desc>
+   <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+   <marker id="fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--blue)"/></marker></defs>
+   <g font-family="IBM Plex Sans, sans-serif" font-size="13" fill="var(--mut)">
+    <text x="16" y="26">Today</text><text x="16" y="182">Proposed</text>
+   </g>
+   <g id="ftoday"></g>
+   <g id="fnew"></g>
+  </svg>
+  </div>
+  <figcaption>The deep link is <code>runs/{id}?node=&lt;unique_id&gt;&amp;tab=results</code>. Every mention of a failure points at it: the model header, Needs attention on the overview, Recent runs, test rows, the tree.</figcaption>
+ </figure>
+ <div class="items" id="i-fail" style="margin-top:24px"></div>
+</div></section>
+
+<section class="band" id="feature"><div class="wrap">
+ <h2>The feature: compare each changed model with prod</h2>
+ <p class="lead">After building the changed models, each one gets a Compare button: row counts on both sides, columns added, removed or retyped, and with a key, rows added, removed and changed per column. One click opens 50 differing rows in the SQL workbench. It answers the question a solo engineer has no reviewer for: did my change do what I meant, and nothing else?</p>
+ <figure>
+  <div class="fig flow">
+  <svg viewBox="0 0 760 270" role="img" aria-labelledby="d-title d-desc">
+   <title id="d-title">Compare with prod on the Changes page</title>
+   <desc id="d-desc">Changed models are built with defer, checked by guards, compared with one read-only SELECT through dbt show, and shown as a diff row that drills into the SQL workbench.</desc>
+   <defs><marker id="da" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g id="dflow"></g>
+  </svg>
+  </div>
+  <figcaption>Reuses the Changes engine (which models changed, their prod and dev relations), run history (was the dev relation really built), the existing <code>dbt show --inline</code> path and the SQL workbench. New: a SQL generator for Snowflake, key inference, and a table for stored results.</figcaption>
+ </figure>
+ <div class="two" style="margin-top:32px">
+  <div>
+   <h3>How the candidates scored</h3>
+   <p class="note" style="margin:0 0 14px">Daily value, uniqueness, fit with loupe, cost and safety, and effort, each 1 to 5.</p>
+   <div class="bars" id="bars"></div>
+   <p class="note" style="margin-top:14px">"Hand to Claude" totals higher only because it is tiny. It is a good afternoon job on top of the diff, not the feature. An MCP server adds little: dbt's own MCP server already gives agents lineage, <code>ls</code>, <code>run</code> and <code>show</code>.</p>
+  </div>
+  <div>
+   <h3>Why nothing else covers it</h3>
+   <ul class="steps">
+    <li><b>1</b><span>dbt's VS Code extension compares one model at a time and needs VS Code.</span></li>
+    <li><b>2</b><span>dbt Cloud's Advanced CI compare is Enterprise only.</span></li>
+    <li><b>3</b><span>No evidence that Recce runs on dbt v2.</span></li>
+    <li><b>4</b><span>dbt 2.0.18 has no <code>compare</code> command to call (checked).</span></li>
+   </ul>
+   <h3 style="margin-top:22px">First version, a few days</h3>
+   <ul class="steps">
+    <li><b>1</b><span>Changed root models only, tables and incrementals, Snowflake only.</span></li>
+    <li><b>2</b><span>Row counts, schema changes, and with a key, row and column diffs in one SELECT.</span></li>
+    <li><b>3</b><span>"Show differing rows" opens the SQL workbench.</span></li>
+    <li><b>4</b><span>Test the SQL generator against the DuckDB fixture built twice.</span></li>
+   </ul>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="visual"><div class="wrap">
+ <h2>Status and type share colours</h2>
+ <p class="lead">The token system is careful, but colour means two things at once. Orange is both a snapshot and an error, green both a source and success, brown both a warning and a unit test. Make error a real red and draw type icons in grey outside the lineage graph, where the shape already tells the types apart.</p>
+ <div class="two">
+  <div class="sw" id="sw"></div>
+  <div class="sw">
+   <div class="pair"><span class="chip" style="background:#c93a32"></span><span class="mono">#c93a32</span><span>Proposed error, light</span></div>
+   <div class="pair"><span class="chip" style="background:#f26d64"></span><span class="mono">#f26d64</span><span>Proposed error, dark</span></div>
+   <p class="note">Swatches show the light-theme tokens from <code>src/app.css</code>. Dark mode has the same pairs: #eb9550 vs #f0875a, and #3fbf8e vs #3dbe93.</p>
+  </div>
+ </div>
+ <div class="items" id="i-visual" style="margin-top:20px"></div>
+</div></section>
+
+<section class="band" id="nav"><div class="wrap">
+ <h2>Navigation: good between models, dead ends elsewhere</h2>
+ <p class="lead">Moving from a model to its neighbours works well, and column impact is three clicks. Macros, tests and runs can't be searched, breadcrumbs aren't links, and shortcuts live only in the spec.</p>
+ <div class="items" id="i-nav"></div>
+</div></section>
+
+<section class="band" id="model"><div class="wrap">
+ <h2>The model page shows the right things in the wrong order</h2>
+ <p class="lead">The lineage graph is better than most tools (lenses, expanders, hover chains). The page around it leads with a lint score, hides model config and never says why something is red.</p>
+ <div class="items" id="i-model"></div>
+</div></section>
+
+<section class="band" id="runs"><div class="wrap">
+ <h2>Runs: a solid timeline with no memory</h2>
+ <p class="lead">Lane packing, critical path and source filtering are there. What's weak is watching a run live, reading the log, and anything across runs beyond an 8-run sparkline. The production data coming from the cluster (freshness, JSON logs, query ids) fits straight into several of these.</p>
+ <div class="items" id="i-runs"></div>
+</div></section>
+
+<section class="band" id="workflow"><div class="wrap">
+ <h2>Workflow: the loop works, the steps between don't</h2>
+ <p class="lead">The command bar completes commands, flags and node names, and Changes already offers Build changed. The friction sits between steps: waiting on a lock, losing a draft, not hearing that a run ended.</p>
+ <div class="items" id="i-work"></div>
+</div></section>
+
+<section class="band" id="caveats"><div class="wrap">
+ <h2>What this review did not check</h2>
+ <ul class="steps">
+  <li><b>1</b><span>All screenshots come from the mock backend; nothing was tried on the reference project or in the packaged app. Dark mode was judged from tokens only.</span></li>
+  <li><b>2</b><span>The notification finding is an inference from the code (browser Notification API, no Tauri plugin), not a test in the app.</span></li>
+  <li><b>3</b><span>For the data diff: whether your dev role can SELECT prod tables, and how long one <code>dbt show</code> takes on the reference project, since it runs once per model.</span></li>
+  <li><b>4</b><span>The mock data shows <code>dbt_utils.star</code> with the wrong macro body; a mock bug, not an app bug.</span></li>
+ </ul>
+ <footer style="margin-top:24px">Compiled from six parallel reviews of the loupe repository.</footer>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const code=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
+const item=([t,e,why,fix,ev])=>`<div class="it"><h3>${code(t)}<span class="tag ${e[0]}">${esc(e)}</span></h3><p class="why">${code(why)}</p><p>${code(fix)}</p>${ev?`<span class="ev mono">${esc(ev)}</span>`:''}</div>`;
+const fill=(id,list)=>{$(id).innerHTML=list.map(item).join('')};
+
+/* priority map */
+const pts=[
+ [9,8.4,'Show error messages',1,'r'],[7,9.2,'Failure deep link, Retry failed',0,'r'],[8,6.5,'Red error, grey type icons',0,'r'],
+ [5.4,7.5,'SQL during runs',0,'r'],[9,4.6,'OS notifications',0,'r'],[4,6.8,'Live timeline',0,'l'],
+ [2.2,9.5,'Compare with prod',1,'r'],[7,5.6,'Cmd+K finds everything',0,'r'],[8.2,4.2,'Config on model page',0,'r'],
+ [7,3.6,'Tests lens in lineage',0,'r'],[3.6,6.2,'Trends, flaky tests',0,'l'],[2.8,5.6,'My dev base',0,'l']];
+$('qpts').innerHTML=pts.map(([e,i,l,f,s])=>{const x=60+e*56,y=440-i*38,c=f?'var(--blue)':'currentColor';
+ return `<circle cx="${x}" cy="${y}" r="${f?6:4.5}" fill="${c}"/><text x="${s=='r'?x+11:x-11}" y="${y+4}" text-anchor="${s=='r'?'start':'end'}" fill="${f?'var(--blue)':'currentColor'}" font-weight="${f?600:400}">${esc(l)}</text>`}).join('');
+
+/* failure flow */
+const box=(x,y,w,h,t,s,hl,bad)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="var(--bg)" stroke="${hl?'var(--blue)':'currentColor'}" stroke-opacity="${hl?1:.35}" stroke-width="${hl?1.5:1}"/><text x="${x+w/2}" y="${y+h/2-3}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="13" font-weight="600" fill="currentColor">${esc(t)}</text><text x="${x+w/2}" y="${y+h/2+14}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="${bad?'var(--red)':'var(--mut)'}">${esc(s)}</text>`;
+const arr=(x1,x2,y,c)=>`<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${c||'currentColor'}" stroke-opacity="${c?1:.5}" marker-end="url(#${c?'fb':'fa'})"/>`;
+const today=[['Model header','error, not a link',1],['Recent runs','click a row'],['Run page','opens on Timeline',1],['Results tab','scan all rows'],['Find the row','then the message']];
+let g='',w=128,gap=20,x0=16;
+today.forEach((t,i)=>{const x=x0+i*(w+gap);if(i)g+=arr(x-gap,x-2,82);g+=box(x,44,w,76,t[0],t[1],0,t[2])});
+$('ftoday').innerHTML=g;
+const nw=[['Model header','shows the message','Error text inline'],['Run result','results tab, row open','Deep link'],['Next step','Retry failed, Open in Zed','Actions']];
+g='';w=216;gap=40;
+nw.forEach((t,i)=>{const x=x0+i*(w+gap);if(i)g+=arr(x-gap,x-2,238,'var(--blue)');g+=box(x,200,w,76,t[0],t[1],i==1,0)});
+$('fnew').innerHTML=g;
+
+/* data diff flow */
+const df=[['Changes page','changed models',0],['Build changed','with defer',0],['Guards','own dev build?',0],['One SELECT','dbt show --inline',1],['Diff row','rows, cols, keys',0]];
+g='';w=128;gap=24;
+df.forEach((t,i)=>{const x=12+i*(w+gap);if(i)g+=arr(x-gap,x-2,62);g+=box(x,24,w,76,t[0],t[1],t[2],0)});
+const gx=12+2*(w+gap)+w/2, rx=12+4*(w+gap)+w/2;
+g+=`<line x1="${gx}" y1="100" x2="${gx}" y2="164" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="5,4" marker-end="url(#da)"/>`;
+g+=`<rect x="${gx-44}" y="124" width="88" height="20" fill="var(--bg)"/><text x="${gx+8}" y="138" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--mut)">fails</text>`;
+g+=box(gx-104,168,208,76,'Refuse','no dev build, view, --empty',0,1);
+g+=`<line x1="${rx}" y1="100" x2="${rx}" y2="164" stroke="currentColor" stroke-opacity=".5" marker-end="url(#da)"/>`;
+g+=`<rect x="${rx+6}" y="124" width="62" height="20" fill="var(--bg)"/><text x="${rx+10}" y="138" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--mut)">drill</text>`;
+g+=box(rx-100,168,164,76,'SQL workbench','50 differing rows',0,0);
+$('dflow').innerHTML=g;
+
+/* candidate bars */
+const cand=[['Data diff on Changes',19,1],['Hand to Claude from a failure',21],['Prod duration trends',20],['Column breaking-change impact',19],['loupe as an MCP server',16]];
+$('bars').innerHTML=cand.map(([l,v,p])=>`<div class="bar${p?' pick':''}"><span class="lbl">${esc(l)}${p?' (pick)':''}</span><span class="trk"><i style="width:${v/25*100}%"></i></span><span class="num">${v}/25</span></div>`).join('');
+
+/* colour clash */
+const sw=[['#c9651f','snapshot type','#c4501a','error'],['#21996a','source type','#0b7f62','success'],['#6b5a2a','unit test type','#9a6a00','warning']];
+$('sw').innerHTML=sw.map(([a,an,b,bn])=>`<div class="pair"><span class="chip" style="background:${a}"></span><span class="chip" style="background:${b}"></span><span>${esc(an)} vs ${esc(bn)} <span class="mono">${a} / ${b}</span></span></div>`).join('');
+
+fill('i-fail',[
+ ['Show the message where the failure is','S','The model header reads "error 14.2s 2h ago" with no text; test rows show "fail" with no count. `NodeStatus` and `TestInfo` have no message or failures field.','Put the first error line under the header; give tests their failure count and message, expandable, with "Query failing rows" opening the compiled test SQL in the SQL page.','src/lib/api.ts:184, :193'],
+ ['Put run page state in the URL','S','Tab and selected row are local state, so back/forward and deep links lose them.','Query parameters for tab and node, the way node tabs already work. This makes the deep link above possible.','runs/[runId]/+page.svelte:16-17'],
+ ['Failed runs open on their failures','M','An errored run opens on Timeline; skipped nodes don\'t say which failure skipped them; imported prod runs hide Rerun.','A Failures block above the tabs, one row per failed node with the message, "skipped 2 downstream" and actions. Prod runs get "Reproduce locally" with defer.','runs/[runId]/+page.svelte:66'],
+ ['Retry failed next to Rerun','S','The only action reruns the whole command, though `dbt retry` is already in the completer.','Add "Retry failed" (`dbt retry`) and "Rebuild failed and downstream".','src/lib/complete.ts:91']
+]);
+fill('i-visual',[
+ ['Home count tiles are the loudest thing','S','Seven tinted boxes form a rainbow row above Needs attention and Recent runs, the least useful information on the page.','One neutral line of numbers; move Needs attention and Recent runs to the top.','01-overview'],
+ ['Timeline legend does not match its bars','M','Grey legend swatches, coloured bars; critical path is a 1px black outline that looks like a bug; errors marked with a letter x.','Names inside bars, colour only for err, warn and running, critical path by full opacity, StatusGlyph instead of x.','Timeline.svelte, 04-run-detail'],
+ ['One hollow circle for five states','S','Skipped, cancelled, not run, not configured and never run share a ring; stale borrows the warning triangle.','Add stale (clock or half circle), skipped (slashed circle) and never (dashed ring); plain text for "not configured".','src/lib/status.ts:4'],
+ ['Chips, keys and tags look the same','S','`.chip` and `kbd` are both a 1px border at 11px, so "prod", "table", git letters and "Cmd K" blur together.','Filled keycaps, fill-only tags, git letters as coloured text, and "prod" as the one loud chip.','src/app.css:173, :183'],
+ ['Every row has a heavy divider','S','Border tokens are darker than the spec, and every list row is ruled, so pages read like a ledger.','A subtle border for rows, or hover fills instead of dividers.','src/app.css'],
+ ['Type sizes are ad hoc, and Plex never loads','M','12px appears 48 times with one-off 10, 11, 14 and 16px. IBM Plex is in the tokens but not bundled, so users see SF Pro.','A small size scale; bundle Plex as woff2 or design for system fonts.',''],
+ ['Empty and loading states are one grey sentence','M','The SQL results area is 60% of the screen with one line; loading is text only.','A title, a hint, a shortcut and a clickable example; skeleton rows while loading.','05-sql'],
+ ['Duration sparkline is tiny and unlabelled','S','A 160 by 28 line with no scale above the list it summarises.','One bar per run, height is duration, fill is status, clickable, with the max labelled.','02-model']
+]);
+fill('i-nav',[
+ ['Search covers only six resource types','M','Macros, tests, unit tests and runs can\'t be found with Cmd+K.','Index macros and tests; match run commands and "#12".','src-tauri/src/index/mod.rs:86'],
+ ['The palette has no memory','M','An empty query lists 8 fixed items: no recent pages, none of the existing actions.','Recent pages on an empty query, and every keyboard action as a command with its shortcut shown.','SearchPalette.svelte:30-48'],
+ ['Shortcuts exist but can\'t be found','S','Cmd+[ and ], Cmd+B, Cmd+J, b/r/t and the tab keys are only in the UX spec.','A `?` overlay, number keys for run tabs, and back/forward buttons.','2026-12-10-loupe-v1-ux.md:28'],
+ ['Breadcrumbs are just labels','S','No crumb has a link; sections set no crumbs at all.','"models / marts" reveals the folder; "Runs / run #1" links Runs.','node +page.svelte:54'],
+ ['Collapsed folders hide errors','S','Status glyphs show on leaves only; a collapsed "marts" hides the failing fct_orders.','Roll the worst child status up to folders; an "only problems" filter.','ResourceTree.svelte:137'],
+ ['Two history surfaces, no home tab','S','The Runs tab and the History drawer overlap; Overview is not in the top navigation.','Rename the drawer Live; add Overview as the first tab.','RunDrawer.svelte:38'],
+ ['Code doesn\'t link to what it calls','M','Models have no outbound links to their refs, sources and macros.','Cmd-click on `ref()`, `source()` and macro calls, like go-to-definition.','']
+]);
+fill('i-model',[
+ ['Model config is invisible','S','Configuration only renders for snapshots; contract and access are on the noise skip-list.','Contract, access, version and owner as header chips; the rest in a key-value block.','src-tauri/src/index/mod.rs:167, :465'],
+ ['The overview leads with dbt-score','S','A lint score and a dbt-score crash come before tests; the crash reads as a rule finding.','Status, then tests, then recent runs; dbt-score last, collapsed when passing; crashes shown as tool errors.','02-model'],
+ ['No test-status lens in lineage','S','The status lens uses the node\'s own run status, so a model with a failing test looks fine.','A tests lens with a fail count per node, and freshness for sources.','src/lib/lineage.ts:282'],
+ ['Column lineage only through a dropdown','M','Column rows in nodes aren\'t clickable; you can\'t pivot to another node\'s column.','Click a column to re-centre the trace; an expand-columns toggle per node.','LineageView.svelte'],
+ ['No graph for a selector','M','Lineage is always centred on one node, two hops each way.','A Lineage page that takes a dbt selector like `state:modified+`, with search inside the canvas.',''],
+ ['Columns don\'t show which one is broken','S','"1 column missing in warehouse" in the header, but no marker on the column; tests matched by name prefix.','Drift and constraint cells per column; match tests by unique id.','ColumnsTab.svelte:27'],
+ ['Source pages are model pages with gaps','S','loaded_at_field, thresholds and last max_loaded_at are parsed but never shown.','A source block with thresholds, last check and a "Check freshness" button.','src/lib/health.ts:144'],
+ ['Parents and children are bare lists','S','The overview\'s flat lists lose the shape of the graph.','A one-hop lineage strip at the top of the overview.','']
+]);
+fill('i-runs',[
+ ['The log is a flat block of text','M','No level filter, no search, no per-node lines, though `dbt/log.rs` already parses level and node.','Store parsed lines; filter by level and node; clicking a bar shows that node\'s lines. Ingest prod `dbt.log` too.','runs/[runId]/+page.svelte:88'],
+ ['No live timeline','M','During a run the page says results appear when it finishes, though live node state exists.','Bars grow as nodes start and finish, with a now cursor, as in Dagster.','runs/[runId]/+page.svelte:79'],
+ ['No trends or flaky tests','M','Per-node results are indexed, but the only trend is an 8-run sparkline.','An Insights view: median duration, change vs last week, fail rate and a flakiness score, prod by default.','store.rs:101'],
+ ['The run list hides what matters','S','"1 err" without the node; durations without a reference.','The first failing node in the row; a delta against the median; later an Airflow-style grid.','03-runs'],
+ ['Prod vs local comparison is accidental','M','Only same command and source compare, and the delta hides in a tooltip.','A "Compare with" picker defaulting to the latest prod run; flag "fails locally, passes in prod".',''],
+ ['Freshness is one local snapshot','M','One row per check kind, no history; every check takes the dbt lock and queries the warehouse.','Show prod freshness from `sources.json` by default, with history per source.','store.rs:128-135'],
+ ['No query cost or diagnostics','L','Results store no query id, rows or bytes.','Query ids from prod `query_log.sql`, a "most expensive models" list, and diagnostics grouped by warning code.','store.rs:88-100']
+]);
+fill('i-work',[
+ ['SQL is locked during any dbt run','M','`show()` takes the project\'s dbt lock, so a 3-minute build blocks every query, and a slow query can\'t be cancelled.','Run `show` outside the lock with its own target path, as Changes already does for `ls`, and add Cancel.','src-tauri/src/core.rs:1912-1922'],
+ ['The run-finished notification likely never fires','S','It uses the browser Notification API; the Tauri notification plugin isn\'t installed.','`tauri-plugin-notification`, clickable to open the run, a dock badge for failures.','app.svelte.ts:183-189'],
+ ['Changes can\'t say what\'s stale after a pull','M','On main the Branch base is empty by design; Production needs a prod manifest.','A "My dev" base: snapshot the manifest after each good build and diff against it. Needs a short spec.',''],
+ ['Builds from Changes skip defer','S','The page only warns that upstream models must already exist.','Defer by default when a prod manifest is set, with a visible toggle; copy a `state:modified+` selector.','06-changes'],
+ ['The workbench is thin past ref completion','M','No column completion, no sort, copy or export, no compiled preview; the draft is lost on navigation.','Keep the draft in the app store, column completion, copy and CSV, a Compiled toggle, richer history.','sql/+page.svelte:11'],
+ ['No hand-offs into SQL','S','The Data tab has a fixed limit of 100 and no "Open in SQL".','"Open in SQL" on Data and Code, and a limit control.','DataTab.svelte:17'],
+ ['Window behaviour','S','One fixed window; size and position not remembered; no menu, so shortcuts can\'t be discovered.','window-state and single-instance plugins, and a menu mirroring the key bindings.','tauri.conf.json']
+]);
+}
+</script>
+</body>
+</html>
