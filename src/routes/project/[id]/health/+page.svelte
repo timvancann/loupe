@@ -234,7 +234,8 @@
 		padding: 0 8px;
 	}
 	.line.on {
-		background: var(--raised);
+		background: var(--selected);
+		box-shadow: inset 3px 0 var(--accent);
 	}
 	.age {
 		font-size: var(--fs-12);

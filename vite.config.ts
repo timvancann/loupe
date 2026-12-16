@@ -17,5 +17,5 @@ export default defineConfig({
 	// Tauri expects a fixed port and its own error output
 	clearScreen: false,
 	server: { port: 5173, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
-	test: { include: ['src/**/*.test.ts'] }
+	test: { include: ['src/**/*.test.ts'], css: { include: [/\.css\?raw$/] } }
 });

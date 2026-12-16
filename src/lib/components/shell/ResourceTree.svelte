@@ -396,7 +396,8 @@
 		text-decoration: none;
 	}
 	.item.sel {
-		background: var(--raised);
+		background: var(--selected);
+		box-shadow: inset 3px 0 var(--accent);
 	}
 	.caret {
 		width: 8px;

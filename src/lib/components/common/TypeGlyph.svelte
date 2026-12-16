@@ -6,7 +6,7 @@
 	import { typeTone } from '#lib/status.ts';
 	import StatusGlyph from './StatusGlyph.svelte';
 
-	let { type, live = null, size = 12, colored = false }: { type: string; live?: string | null; size?: number; colored?: boolean } = $props();
+	let { type, live = null, size = 14, colored = false }: { type: string; live?: string | null; size?: number; colored?: boolean } = $props();
 </script>
 
 {#if live}

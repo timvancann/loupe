@@ -303,7 +303,7 @@
 	}
 	h1 {
 		flex: 1;
-		font-size: var(--fs-18);
+		font-size: 22px;
 		font-weight: 600;
 	}
 	.title button {
@@ -353,6 +353,9 @@
 		margin-top: 4px;
 	}
 	.quick button {
+		font-family: var(--font-mono);
+		font-size: var(--fs-12);
+		font-weight: 500;
 		min-width: 56px;
 	}
 	.cols {
@@ -363,16 +366,23 @@
 	.h {
 		display: flex;
 		align-items: baseline;
-		justify-content: space-between;
+		gap: 14px;
 	}
 	h2 {
+		margin-right: auto;
 		margin-bottom: 8px;
 	}
 	.second {
 		margin-top: 24px;
 	}
 	.list {
-		border-top: 1px solid var(--border);
+		background: var(--surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius);
+		overflow: hidden;
+	}
+	.row:last-child {
+		border-bottom: 0;
 	}
 	.row {
 		display: flex;
@@ -396,6 +406,7 @@
 	}
 	/* Needs attention: the whole name, the message gives way */
 	.name.full {
+		font-weight: 500;
 		flex: none;
 		white-space: nowrap;
 	}

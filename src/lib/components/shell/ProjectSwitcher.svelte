@@ -128,7 +128,8 @@
 		text-align: left;
 	}
 	.menu button.on {
-		background: var(--raised);
+		background: var(--selected);
+		box-shadow: inset 3px 0 var(--accent);
 		font-weight: 600;
 	}
 	.menu button.sep {

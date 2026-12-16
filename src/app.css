@@ -1,30 +1,31 @@
 /* loupe tokens: UX doc §4. Theme follows the OS. */
 :root {
 	color-scheme: light dark;
-	--bg: #f8f8f7;
+	--bg: #f7f9fc;
 	--surface: #ffffff;
-	--raised: #e6e8e7;
-	--border: #cfd4d2;
+	--raised: #e9eef6;
+	--selected: #e0ebff;
+	--border: #c4cfdf;
 	/* row dividers in lists and tables; --border stays for structure (panels, headers) */
-	--border-subtle: #e4e7e5;
-	--text: #1a1d20;
-	--muted: #626970;
-	--accent: #2f62c9;
+	--border-subtle: #dfe6ef;
+	--text: #18263b;
+	--muted: #506179;
+	--accent: #214fbc;
 	/* fill behind white text (the "prod" chip); the dark accent is too light for white */
-	--accent-fill: #2f62c9;
-	--ok: #0b7f62;
-	--err: #c93a32;
-	--warn: #9a6a00;
+	--accent-fill: #2554c4;
+	--ok: #006748;
+	--err: #b22340;
+	--warn: #805000;
 	/* categorical lens colours */
-	--cat-1: #3a7bd5;
-	--cat-2: #c9651f;
-	--cat-3: #21996a;
-	--cat-4: #6f4a99;
-	--cat-5: #a8447a;
-	--cat-6: #8a919b;
+	--cat-1: #275ab6;
+	--cat-2: #a1470e;
+	--cat-3: #087254;
+	--cat-4: #7345a2;
+	--cat-5: #a22f70;
+	--cat-6: #59687b;
 	/* tests and unit tests (resource type colours, see TYPE_TONES) */
-	--cat-7: #167d8c;
-	--cat-8: #5b6b8c;
+	--cat-7: #006877;
+	--cat-8: #505f98;
 	--tint: 18%;
 
 	/* type scale: body is 13, mono and secondary text 12, chips and keycaps 11 */
@@ -36,35 +37,36 @@
 
 	--font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-	--radius: 4px;
+	--radius: 5px;
 	--shadow-overlay: 0 10px 32px rgba(20, 22, 25, 0.18), 0 1px 3px rgba(20, 22, 25, 0.08);
 	--row: 28px;
 	--table-row: 24px;
-	--bar-h: 36px;
+	--bar-h: 40px;
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #141619;
-		--surface: #1b1e22;
-		--raised: #2b3036;
-		--border: #393f46;
-		--border-subtle: #272b31;
-		--text: #e4e7ea;
-		--muted: #959da6;
-		--accent: #7da3f2;
-		--accent-fill: #3b6ad1;
-		--ok: #3dbe93;
-		--err: #f26d64;
-		--warn: #e6b23e;
-		--cat-1: #5e95ea;
-		--cat-2: #eb9550;
-		--cat-3: #3fbf8e;
-		--cat-4: #c7a8f2;
-		--cat-5: #ec8fbb;
-		--cat-6: #7d858f;
-		--cat-7: #5ad9dc;
-		--cat-8: #8fa0c4;
+		--bg: #111721;
+		--surface: #18212f;
+		--raised: #253245;
+		--selected: #23395a;
+		--border: #405068;
+		--border-subtle: #2c384b;
+		--text: #edf2fa;
+		--muted: #b0bed2;
+		--accent: #91baff;
+		--accent-fill: #325fc9;
+		--ok: #55d6a5;
+		--err: #ff8997;
+		--warn: #ffc568;
+		--cat-1: #86b3ff;
+		--cat-2: #ffa566;
+		--cat-3: #5ed5ab;
+		--cat-4: #c8acff;
+		--cat-5: #ff9dcc;
+		--cat-6: #abb9cf;
+		--cat-7: #59d5e0;
+		--cat-8: #a5b5f9;
 		--tint: 24%;
 		--shadow-overlay: 0 10px 32px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
 	}
@@ -100,11 +102,16 @@ h2,
 h3 {
 	margin: 0;
 }
+h1, h2 {
+	letter-spacing: -0.015em;
+}
 h2 {
 	font-size: var(--fs-15);
 	font-weight: 600;
 }
 
+code,
+pre,
 .mono {
 	font-family: var(--font-mono);
 	font-size: var(--fs-12);
@@ -147,14 +154,19 @@ button:disabled {
 	cursor: default;
 }
 button.primary {
-	background: var(--text);
-	border-color: var(--text);
-	color: var(--bg);
+	background: var(--accent-fill);
+	border-color: var(--accent-fill);
+	color: white;
 	font-weight: 600;
 }
+button.primary:disabled {
+	background: var(--raised);
+	border-color: var(--border);
+	color: var(--muted);
+	opacity: 1;
+}
 button.primary:hover:not(:disabled) {
-	background: var(--text);
-	opacity: 0.88;
+	background: color-mix(in srgb, var(--accent-fill) 88%, black);
 }
 button.ghost {
 	background: transparent;
@@ -164,6 +176,11 @@ button.ghost:hover:not(:disabled) {
 	background: var(--raised);
 }
 
+input::placeholder,
+textarea::placeholder {
+	color: var(--muted);
+	opacity: 1;
+}
 input[type='text'],
 input[type='search'],
 input[type='number'],
@@ -175,6 +192,8 @@ select {
 	padding: 0 8px;
 	min-width: 0;
 }
+a:focus-visible,
+textarea:focus-visible,
 input:focus-visible,
 select:focus-visible,
 button:focus-visible,
@@ -215,6 +234,7 @@ kbd {
 	border-radius: var(--radius);
 	background: var(--raised);
 	font-size: var(--fs-11);
+	font-weight: 500;
 	color: var(--muted);
 	white-space: nowrap;
 }
@@ -245,7 +265,7 @@ kbd {
 	color: var(--accent);
 }
 
-/* Segmented control: selection is a raised fill plus weight, never a coloured bar. */
+/* Segmented control: selection is a tinted fill plus weight, never a coloured bar. */
 .seg {
 	display: inline-flex;
 	border: 1px solid var(--border);
@@ -263,8 +283,8 @@ kbd {
 	border-radius: 3px;
 }
 .seg button.on {
-	background: var(--raised);
-	color: var(--text);
+	background: var(--selected);
+	color: var(--accent);
 	font-weight: 600;
 }
 
@@ -290,9 +310,9 @@ kbd {
 	color: var(--text);
 }
 .tabs button.on {
-	color: var(--text);
+	color: var(--accent);
 	font-weight: 600;
-	border-bottom-color: var(--text);
+	border-bottom-color: currentColor;
 }
 
 /* Data tables */
@@ -311,7 +331,7 @@ table.grid th {
 	white-space: nowrap;
 	position: sticky;
 	top: 0;
-	background: var(--bg);
+	background: var(--surface);
 }
 table.grid td {
 	height: var(--table-row);
@@ -319,14 +339,18 @@ table.grid td {
 	border-bottom: 1px solid var(--border-subtle);
 	vertical-align: middle;
 }
-table.grid tr.sel td {
-	background: var(--raised);
-}
 table.grid tr.click {
 	cursor: pointer;
 }
 table.grid tr.click:hover td {
 	background: var(--raised);
+}
+table.grid tr.sel td,
+table.grid tr.sel:hover td {
+	background: var(--selected);
+}
+table.grid tr.sel td:first-child {
+	box-shadow: inset 3px 0 var(--accent);
 }
 
 .empty {

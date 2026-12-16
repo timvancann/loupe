@@ -6,6 +6,8 @@
 	import { rememberPage } from '#lib/recent.ts';
 	import { keysText } from '#lib/keys.ts';
 	import { changesHref, healthHref, homeHref, lineageHref, runsHref, sqlHref } from '#lib/paths.ts';
+	import NavIcon from './NavIcon.svelte';
+	import logo from '#lib/assets/favicon.svg';
 	import ProjectSwitcher from './ProjectSwitcher.svelte';
 	import RunPill from './RunPill.svelte';
 
@@ -99,12 +101,12 @@
 		</button>
 		<ProjectSwitcher />
 		<nav aria-label="Project">
-			<a href={homeHref(pid)} class:on={path === homeHref(pid)} aria-current={path === homeHref(pid) ? 'page' : undefined}><span>Overview</span></a>
-			<a href={runsHref(pid)} class:on={path.startsWith(runsHref(pid))} aria-current={path.startsWith(runsHref(pid)) ? 'page' : undefined}><span>Runs</span></a>
-			<a href={sqlHref(pid)} class:on={path === sqlHref(pid)} aria-current={path === sqlHref(pid) ? 'page' : undefined}><span>SQL</span></a>
-			<a href={lineageHref(pid)} class:on={path === lineageHref(pid)} aria-current={path === lineageHref(pid) ? 'page' : undefined}><span>Lineage</span></a>
-			<a href={changesHref(pid)} class:on={path === changesHref(pid)} aria-current={path === changesHref(pid) ? 'page' : undefined}><span>Changes</span></a>
-			<a href={healthHref(pid)} class:on={path === healthHref(pid)} aria-current={path === healthHref(pid) ? 'page' : undefined}><span>Health</span></a>
+			<a href={homeHref(pid)} class:on={path === homeHref(pid)} aria-current={path === homeHref(pid) ? 'page' : undefined}><span><NavIcon name="overview" />Overview</span></a>
+			<a href={runsHref(pid)} class:on={path.startsWith(runsHref(pid))} aria-current={path.startsWith(runsHref(pid)) ? 'page' : undefined}><span><NavIcon name="runs" />Runs</span></a>
+			<a href={sqlHref(pid)} class:on={path === sqlHref(pid)} aria-current={path === sqlHref(pid) ? 'page' : undefined}><span><NavIcon name="sql" />SQL</span></a>
+			<a href={lineageHref(pid)} class:on={path === lineageHref(pid)} aria-current={path === lineageHref(pid) ? 'page' : undefined}><span><NavIcon name="lineage" />Lineage</span></a>
+			<a href={changesHref(pid)} class:on={path === changesHref(pid)} aria-current={path === changesHref(pid) ? 'page' : undefined}><span><NavIcon name="changes" />Changes</span></a>
+			<a href={healthHref(pid)} class:on={path === healthHref(pid)} aria-current={path === healthHref(pid) ? 'page' : undefined}><span><NavIcon name="health" />Health</span></a>
 		</nav>
 		<ol class="crumbs ellipsis">
 			{#each shown as c, i (i)}
@@ -121,12 +123,12 @@
 			{/each}
 		</ol>
 	{:else}
-		<a class="brand" href="/">loupe</a>
+		<a class="brand" href="/"><img src={logo} width="26" height="26" alt="" />Loupe</a>
 		<div class="spacer"></div>
 	{/if}
 	{#if onProject}
 		<button class="search" onclick={() => app.openPalette()}>
-			<span>Search</span><kbd>{keysOf('search')}</kbd>
+			<NavIcon name="search" /><span>Search</span><kbd>{keysOf('search')}</kbd>
 		</button>
 		<RunPill />
 	{/if}
@@ -145,6 +147,10 @@
 		min-width: 0;
 	}
 	.brand {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: var(--fs-15);
 		font-weight: 600;
 		color: var(--text);
 		padding: 0 8px;
@@ -174,6 +180,9 @@
 		border-top: 2px solid transparent;
 	}
 	nav a span {
+		display: flex;
+		align-items: center;
+		gap: 6px;
 		padding: 3px 8px;
 		border-radius: var(--radius);
 	}
@@ -185,7 +194,8 @@
 	}
 	nav a.on {
 		font-weight: 600;
-		border-bottom-color: var(--text);
+		color: var(--accent);
+		border-bottom-color: currentColor;
 	}
 	nav a:focus-visible {
 		outline: none;
@@ -259,16 +269,33 @@
 		flex: none;
 		display: flex;
 		align-items: center;
-		gap: 24px;
+		gap: 6px;
 		color: var(--muted);
 		background: var(--bg);
 		width: 180px;
-		justify-content: space-between;
 	}
-	@media (max-width: 960px) {
+	.search span {
+		margin-right: auto;
+	}
+	@media (max-width: 1199px) {
+		nav :global(svg) {
+			display: none;
+		}
+	}
+	@media (max-width: 1080px) {
 		.search {
 			width: auto;
-			gap: 8px;
+		}
+		.search :global(svg) {
+			display: none;
+		}
+	}
+	@media (max-width: 960px) {
+		nav a span {
+			padding-inline: 5px;
+		}
+		.search kbd {
+			display: none;
 		}
 	}
 </style>

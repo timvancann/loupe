@@ -127,6 +127,9 @@
 		width: 100%;
 		margin: 0 auto;
 	}
+	h2 {
+		font-size: var(--fs-18);
+	}
 	.head {
 		display: flex;
 		align-items: center;
@@ -144,7 +147,8 @@
 		border-bottom: 1px solid var(--border-subtle);
 	}
 	.row.on {
-		background: var(--raised);
+		background: var(--selected);
+		box-shadow: inset 3px 0 var(--accent);
 	}
 	.main {
 		flex: 1;
@@ -161,6 +165,7 @@
 		height: 40px;
 	}
 	.name {
+		font-weight: 600;
 		flex: none;
 		min-width: 120px;
 	}

@@ -312,7 +312,8 @@
 		padding: 0 8px;
 	}
 	.row.on {
-		background: var(--raised);
+		background: var(--selected);
+		box-shadow: inset 3px 0 var(--accent);
 	}
 	.name {
 		flex: none;
