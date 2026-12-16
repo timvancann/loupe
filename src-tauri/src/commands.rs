@@ -195,7 +195,7 @@ pub async fn get_diagnostics(state: State<'_, AppState>, project_id: ProjectId) 
     state.core.get_diagnostics(project_id).await
 }
 
-/// This node's results across runs, newest first, max 30 per source.
+/// This node's results across runs, newest first across all saved sources.
 #[tauri::command]
 pub async fn node_history(
     state: State<'_, AppState>,

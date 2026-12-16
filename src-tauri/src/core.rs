@@ -2109,7 +2109,7 @@ impl Core {
         unique_id: String,
     ) -> R<Vec<NodeHistoryEntry>> {
         self.store
-            .call(move |c| store::node_history(c, id, &unique_id, 30))
+            .call(move |c| store::node_history(c, id, &unique_id))
             .await
     }
 

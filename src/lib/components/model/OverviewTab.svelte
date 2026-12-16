@@ -3,12 +3,12 @@
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { runResultHref, sqlHref } from '#lib/paths.ts';
 	import { failureLine, firstCause } from '#lib/runs.ts';
-	import { assetDuration, assetHistory } from '#lib/nodeHistory.ts';
+	import { assetDuration, assetHistory, ranges, type RangeDays } from '#lib/nodeHistory.ts';
 	import { formatAge, formatTime } from '#lib/format.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import OneHopStrip from './OneHopStrip.svelte';
 	import SourceFreshness from './SourceFreshness.svelte';
-	import RunBars from '#lib/components/common/RunBars.svelte';
+	import DurationChart from './DurationChart.svelte';
 	import KeyValues from '#lib/components/common/KeyValues.svelte';
 	import MetaList from '#lib/components/common/MetaList.svelte';
 	import ScoreSection from './ScoreSection.svelte';
@@ -39,6 +39,7 @@
 		void assetId;
 		history = null;
 		picked = null;
+		resetView();
 	});
 
 	$effect(() => {
@@ -55,7 +56,19 @@
 		return () => { current = false; };
 	});
 
-	const trend = $derived(assetHistory(history ?? [], picked));
+	let range = $state<RangeDays>(30);
+	let zoom = $state<number | null>(null);
+	let visible = $state(30);
+	const minute = $derived(Math.floor(app.now / 60000));
+	const trend = $derived.by(() => {
+		void minute;
+		return assetHistory(history ?? [], picked, range, untrack(() => app.now), zoom);
+	});
+
+	function resetView(day: number | null = null) {
+		zoom = day;
+		visible = 30;
+	}
 </script>
 
 <div class="scroll">
@@ -80,7 +93,7 @@
 				<h2>Run duration</h2>
 				{#if trend.sources.length > 1}
 					<label class="muted">History from
-						<select value={trend.source} onchange={(e) => (picked = e.currentTarget.value)}>
+						<select value={trend.source} onchange={(e) => { picked = e.currentTarget.value; resetView(); }}>
 							{#each trend.sources as source}
 								<option value={source}>{source}</option>
 							{/each}
@@ -93,32 +106,54 @@
 			{#if !history}
 				<Skeleton rows={4} label="Loading recent runs" />
 			{:else if history.length}
-				{#if trend.bars.length}
-					{@const latest = trend.bars[trend.bars.length - 1]}
-					<div class="summary num">
-						<span>Latest duration <strong>{assetDuration(latest.value)}</strong></span>
-						{#if trend.bars.length > 1}<span>Median <strong>{assetDuration(trend.median)}</strong></span>{/if}
-						<span class="muted">{trend.bars.length} of {trend.rows.length} timed</span>
-					</div>
-					<RunBars bars={trend.bars} href={(id) => runResultHref(pid, id, node.uniqueId)} height={58} />
-				{:else}
-					<p class="muted">No duration recorded for this asset in recent {trend.source} runs.</p>
-				{/if}
-				<div class="recent">
-					<table class="grid" aria-label="Recent {trend.source} runs">
-						<tbody>
-							{#each trend.rows as h (h.runId)}
-								{@const at = h.completedAt ?? h.runStartedAt}
-								<tr>
-									<td><StatusGlyph status={h.status} /></td>
-									<td class="mono cmd" title={h.command}><a href={runResultHref(pid, h.runId, node.uniqueId)}>{h.command}</a></td>
-									<td class="num">{h.status === 'skipped' ? '—' : assetDuration(h.executionTime)}</td>
-									<td class="muted num" title={formatTime(at)}>{formatAge(at, app.now) || '—'}</td>
-								</tr>
+				<div class="period">
+					{#if zoom != null}
+						<button onclick={() => resetView()}>← Back to {range ? range + 'd' : 'All'}</button>
+						<strong>{new Date(zoom).toLocaleDateString()}</strong>
+					{:else}
+						<div class="seg" role="group" aria-label="Duration range">
+							{#each ranges as days}
+								<button class:on={range === days} aria-pressed={range === days} onclick={() => { range = days; resetView(); }}>{days ? days + 'd' : 'All'}</button>
 							{/each}
-						</tbody>
-					</table>
+						</div>
+					{/if}
+					<span class="muted">{trend.points.length} of {trend.rows.length} timed</span>
 				</div>
+				{#if trend.points.length}
+					<div class="summary num" title="Median and P95 use successful runs. Trend compares the median with the preceding period of equal length.">
+						<span>Latest <strong>{assetDuration(trend.points.at(-1)?.value ?? null)}</strong></span>
+						<span>Median <strong>{assetDuration(trend.median)}</strong></span>
+						<span>P95 <strong>{assetDuration(trend.p95)}</strong></span>
+						{#if trend.change != null}
+							<span>Trend <strong class:slower={trend.change > 0} class:faster={trend.change < 0}>{trend.change > 0 ? '+' : ''}{trend.change}%</strong></span>
+						{/if}
+					</div>
+					<DurationChart {trend} href={(id) => runResultHref(pid, id, node.uniqueId)} zoom={resetView} />
+				{:else if !trend.rows.length}
+					<p class="muted">No {trend.source} runs in this period. <button onclick={() => { range = 0; resetView(); }}>Show all runs</button></p>
+				{:else}
+					<p class="muted">No dated durations recorded for this asset in these {trend.source} runs.</p>
+				{/if}
+				{#key [trend.source, range, zoom].join('/')}
+					<div class="recent">
+						<table class="grid" aria-label="{trend.source} runs in selected period">
+							<tbody>
+								{#each trend.rows.slice(0, visible) as h (h.runId)}
+									{@const at = h.completedAt ?? h.runStartedAt}
+									<tr>
+										<td><StatusGlyph status={h.status} /></td>
+										<td class="mono cmd" title={h.command}><a href={runResultHref(pid, h.runId, node.uniqueId)}>{h.command}</a></td>
+										<td class="num">{h.status === 'skipped' ? '—' : assetDuration(h.executionTime)}</td>
+										<td class="muted num" title={formatTime(at)}>{formatAge(at, app.now) || '—'}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+						{#if visible < trend.rows.length}
+							<button onclick={() => (visible += 30)}>Show more runs</button>
+						{/if}
+					</div>
+				{/key}
 			{:else}
 				<p class="muted">Not run yet</p>
 			{/if}
@@ -291,7 +326,7 @@
 	.history {
 		margin-bottom: 20px;
 	}
-	.history-head, .summary {
+	.history-head, .summary, .period {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
@@ -301,7 +336,9 @@
 	.history-head h2 {
 		margin: 0 auto 0 0;
 	}
-	.summary, .history-head label {
+	.slower { color: var(--warn); }
+	.faster { color: var(--ok); }
+	.period, .summary, .history-head label {
 		font-size: var(--fs-12);
 	}
 	.history-head select {

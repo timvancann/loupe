@@ -687,24 +687,15 @@ pub fn node_history(
     c: &Connection,
     project_id: ProjectId,
     unique_id: &str,
-    limit: u32,
 ) -> rusqlite::Result<Vec<NodeHistoryEntry>> {
     let mut st = c.prepare(
-        "WITH ranked AS (
-            SELECT n.run_id, r.command, n.status, n.execution_time, n.completed_at, r.source,
-                   r.started_at, ROW_NUMBER() OVER (
-                       PARTITION BY r.source
-                       ORDER BY COALESCE(n.completed_at, r.started_at) DESC, n.run_id DESC
-                   ) AS position
-            FROM node_results n JOIN runs r ON r.id = n.run_id
-            WHERE n.project_id = ?1 AND n.unique_id = ?2
-         )
-         SELECT run_id, command, status, execution_time, completed_at, source, started_at
-         FROM ranked WHERE position <= ?3
-         ORDER BY COALESCE(completed_at, started_at) DESC, run_id DESC",
+        "SELECT n.run_id, r.command, n.status, n.execution_time, n.completed_at, r.source, r.started_at
+         FROM node_results n JOIN runs r ON r.id = n.run_id
+         WHERE n.project_id = ?1 AND n.unique_id = ?2
+         ORDER BY julianday(COALESCE(n.completed_at, r.started_at)) DESC, n.run_id DESC",
     )?;
     let rows = st
-        .query_map(params![project_id, unique_id, limit], |r| {
+        .query_map(params![project_id, unique_id], |r| {
             Ok(NodeHistoryEntry {
                 run_id: r.get(0)?,
                 command: r.get(1)?,
@@ -2047,7 +2038,7 @@ mod tests {
         let built = successful_nodes(&c, p).unwrap();
         assert!(built.contains_key("model.x.a"));
         assert!(!built.contains_key("model.x.b"));
-        let hist = node_history(&c, p, "model.x.a", 30).unwrap();
+        let hist = node_history(&c, p, "model.x.a").unwrap();
         assert_eq!(
             hist.iter().map(|h| h.source.as_str()).collect::<Vec<_>>(),
             vec!["prod", LOCAL]
@@ -2067,14 +2058,17 @@ mod tests {
         let mut dev = result(uid, "success");
         let later = "2026-12-12T10:00:00.000Z";
         dev.completed_at = Some(later.into());
-        local_run(&mut c, p, later, &[dev.clone()]);
+        for _ in 0..60 {
+            local_run(&mut c, p, later, std::slice::from_ref(&dev));
+        }
         let last = local_run(&mut c, p, later, &[dev]);
-        let hist = node_history(&c, p, uid, 1).unwrap();
-        assert_eq!(hist.len(), 2);
+        let hist = node_history(&c, p, uid).unwrap();
+        assert_eq!(hist.len(), 62);
         assert_eq!(hist[0].run_id, last);
-        assert_eq!(hist[1].source, "prod");
-        assert_eq!(hist[1].execution_time, Some(42.5));
-        assert!(hist[1].run_started_at.is_some());
+        let oldest = hist.last().unwrap();
+        assert_eq!(oldest.source, "prod");
+        assert_eq!(oldest.execution_time, Some(42.5));
+        assert!(oldest.run_started_at.is_some());
     }
 
     #[test]
@@ -2544,7 +2538,7 @@ mod tests {
         assert!(has_invocation(&c, p, "inv-error").unwrap());
         let run = get_run(&c, 2).unwrap().unwrap();
         assert_eq!(run.log.len(), LOG_CAP);
-        assert_eq!(node_history(&c, p, "model.x.a", 30).unwrap().len(), 2);
+        assert_eq!(node_history(&c, p, "model.x.a").unwrap().len(), 2);
     }
 
     #[test]
