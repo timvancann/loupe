@@ -39,3 +39,7 @@ For UI changes, exercise the affected flow in the browser. For example, set `loc
 On Unix, `cargo test --locked --test fake_dbt` from `src-tauri/` exercises the backend without a real dbt installation. Read [real_dbt.rs](src-tauri/tests/real_dbt.rs) before opting into individual ignored tests. Some run builds in an existing project.
 
 Review the final diff with `git diff --check` and inspect new files. Summarize the behavior changed, checks run, and anything left unverified. See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request guidance.
+
+## Commit messages
+
+Follow Conventional Commits for every commit. Use `type: description` or `type(scope): description`, for example `fix(runs): warn when a mounted folder is unavailable`. Mark breaking changes with `!` before the colon or a `BREAKING CHANGE:` footer.
