@@ -531,6 +531,7 @@ export interface DiagnosticGroup {
 }
 
 export interface NodeHistoryEntry {
+	runStartedAt: string | null;
 	runId: RunId;
 	command: string;
 	status: Status;

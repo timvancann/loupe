@@ -494,6 +494,7 @@ pub struct RunDetail {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeHistoryEntry {
+    pub run_started_at: Option<String>,
     pub run_id: RunId,
     pub command: String,
     pub status: Status,

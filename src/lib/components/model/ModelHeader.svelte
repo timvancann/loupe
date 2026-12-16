@@ -67,16 +67,17 @@
 		{#if live}
 			<span class="stgroup">
 				<span class="st"><StatusGlyph status={nodeGlyph(live, node.resourceType)} /> {live}</span>
-				<span class="muted">in the current run</span>
+				<span class="muted">in the current local run</span>
 			</span>
 		{:else if node.latest}
 			<span class="stgroup">
 				<span class="st"><StatusGlyph status={nodeGlyph(node.latest.status, node.resourceType)} /> {node.resourceType === 'source' && node.latest.status === 'warn' ? 'stale (warn)' : node.resourceType === 'source' && node.latest.status === 'error' ? 'stale (error)' : node.latest.status}</span>
+				<span class="muted">local</span>
 				<span class="num">{formatDuration(node.latest.executionTime)}</span>
 				<span class="muted">{formatAge(node.latest.completedAt, app.now)}</span>
 			</span>
 		{:else if runnable}
-			<span class="muted">not run yet</span>
+			<span class="muted">not run locally yet</span>
 		{/if}
 		{#each chips as c (c.text)}
 			<a class="chip health" href={healthHref(app.projectId ?? 0, c.section)}><StatusGlyph status={c.glyph} size={10} /> {c.text}</a>

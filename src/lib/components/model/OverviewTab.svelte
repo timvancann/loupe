@@ -3,7 +3,8 @@
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { runResultHref, sqlHref } from '#lib/paths.ts';
 	import { failureLine, firstCause } from '#lib/runs.ts';
-	import { formatAge, formatDuration } from '#lib/format.ts';
+	import { assetDuration, assetHistory } from '#lib/nodeHistory.ts';
+	import { formatAge, formatTime } from '#lib/format.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import OneHopStrip from './OneHopStrip.svelte';
 	import SourceFreshness from './SourceFreshness.svelte';
@@ -21,7 +22,8 @@
 	const toggleTest = (id: string) => (openTests.has(id) ? openTests.delete(id) : openTests.add(id));
 	// null while the node's first answer is out: no "Not run yet", nor the previous node's runs
 	let history = $state.raw<NodeHistoryEntry[] | null>(null);
-	let historyOf = '';
+	const assetId = $derived(node.uniqueId);
+	let picked = $state<string | null>(null);
 
 	// `?test=<id>` (a test opened from search or a run): that test opened, marked and in view.
 	const marked = $derived(page.url.searchParams.get('test'));
@@ -33,25 +35,27 @@
 	});
 
 	$effect(() => {
-		void app.version;
-		const id = node.uniqueId;
-		if (id !== historyOf) {
-			historyOf = id;
-			history = null;
-		}
-		api.nodeHistory(pid, id).then(
-			(h) => id === node.uniqueId && (history = h),
-			(e) => (id === node.uniqueId && (history = []), app.error(e))
-		);
+		void pid;
+		void assetId;
+		history = null;
+		picked = null;
 	});
 
-	/** local runs only, oldest first: prod durations aren't comparable with local ones */
-	const bars = $derived(
-		(history ?? [])
-			.filter((h) => h.executionTime != null && h.source === 'local')
-			.map((h) => ({ runId: h.runId, value: h.executionTime!, status: h.status, command: h.command }))
-			.reverse()
-	);
+	$effect(() => {
+		void app.version;
+		let current = true;
+		api.nodeHistory(pid, assetId).then(
+			(rows) => { if (current) history = rows; },
+			(e) => {
+				if (!current) return;
+				history = [];
+				app.error(e);
+			}
+		);
+		return () => { current = false; };
+	});
+
+	const trend = $derived(assetHistory(history ?? [], picked));
 </script>
 
 <div class="scroll">
@@ -71,6 +75,54 @@
 	</div>
 	<div>
 		{#if node.source}<SourceFreshness {node} {pid} />{/if}
+		<section class="history" aria-label="Asset run history">
+			<div class="history-head">
+				<h2>Run duration</h2>
+				{#if trend.sources.length > 1}
+					<label class="muted">History from
+						<select value={trend.source} onchange={(e) => (picked = e.currentTarget.value)}>
+							{#each trend.sources as source}
+								<option value={source}>{source}</option>
+							{/each}
+						</select>
+					</label>
+				{:else if trend.source}
+					<span class="chip" class:prod={trend.source === 'prod'}>{trend.source}</span>
+				{/if}
+			</div>
+			{#if !history}
+				<Skeleton rows={4} label="Loading recent runs" />
+			{:else if history.length}
+				{#if trend.bars.length}
+					{@const latest = trend.bars[trend.bars.length - 1]}
+					<div class="summary num">
+						<span>Latest duration <strong>{assetDuration(latest.value)}</strong></span>
+						{#if trend.bars.length > 1}<span>Median <strong>{assetDuration(trend.median)}</strong></span>{/if}
+						<span class="muted">{trend.bars.length} of {trend.rows.length} timed</span>
+					</div>
+					<RunBars bars={trend.bars} href={(id) => runResultHref(pid, id, node.uniqueId)} height={58} />
+				{:else}
+					<p class="muted">No duration recorded for this asset in recent {trend.source} runs.</p>
+				{/if}
+				<div class="recent">
+					<table class="grid" aria-label="Recent {trend.source} runs">
+						<tbody>
+							{#each trend.rows as h (h.runId)}
+								{@const at = h.completedAt ?? h.runStartedAt}
+								<tr>
+									<td><StatusGlyph status={h.status} /></td>
+									<td class="mono cmd" title={h.command}><a href={runResultHref(pid, h.runId, node.uniqueId)}>{h.command}</a></td>
+									<td class="num">{h.status === 'skipped' ? '—' : assetDuration(h.executionTime)}</td>
+									<td class="muted num" title={formatTime(at)}>{formatAge(at, app.now) || '—'}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{:else}
+				<p class="muted">Not run yet</p>
+			{/if}
+		</section>
 		<h2>Tests</h2>
 		<ul>
 			{#each node.tests as t (t.uniqueId)}
@@ -114,29 +166,6 @@
 				<li class="muted">No tests</li>
 			{/each}
 		</ul>
-		<h2 class="gap">Recent runs</h2>
-		{#if !history}
-			<Skeleton rows={4} label="Loading recent runs" />
-		{:else if history.length}
-			{#if bars.length > 1}
-				<div class="muted barlabel">Duration of local runs{history.some((h) => h.source !== 'local') ? ', the list below also has synced ones' : ''}</div>
-				<RunBars {bars} href={(id) => runResultHref(pid, id, node.uniqueId)} />
-			{/if}
-			<table class="grid">
-				<tbody>
-					{#each history as h (h.runId)}
-						<tr>
-							<td><StatusGlyph status={h.status} /></td>
-							<td class="mono cmd" title={h.command}><a href={runResultHref(pid, h.runId, node.uniqueId)}>{h.command}</a>{#if h.source !== 'local'} <span class="chip prod">{h.source}</span>{/if}</td>
-							<td class="num">{formatDuration(h.executionTime)}</td>
-							<td class="muted num">{formatAge(h.completedAt, app.now)}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{:else}
-			<p class="muted">Not run yet</p>
-		{/if}
 		{#if node.dbtScore}<div class="gap"><ScoreSection score={node.dbtScore} /></div>{/if}
 	</div>
 </div>
@@ -256,21 +285,35 @@
 		width: 12px;
 		color: var(--muted);
 	}
-	.tlabel,
-	.barlabel {
+	.tlabel {
 		font-size: var(--fs-11);
 	}
-	.barlabel {
-		margin-bottom: 4px;
+	.history {
+		margin-bottom: 20px;
 	}
-	.cols table.grid {
-		width: 100%;
+	.history-head, .summary {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px 14px;
+		margin-bottom: 10px;
+	}
+	.history-head h2 {
+		margin: 0 auto 0 0;
+	}
+	.summary, .history-head label {
+		font-size: var(--fs-12);
+	}
+	.history-head select {
+		color: var(--text);
+		margin-left: 4px;
+	}
+	.recent {
+		max-height: calc(5 * var(--table-row));
+		overflow-y: auto;
 	}
 	td {
 		white-space: nowrap;
-	}
-	td.cmd .chip {
-		margin-left: 6px;
 	}
 	td.cmd {
 		max-width: 0;

@@ -690,10 +690,18 @@ pub fn node_history(
     limit: u32,
 ) -> rusqlite::Result<Vec<NodeHistoryEntry>> {
     let mut st = c.prepare(
-        "SELECT n.run_id, r.command, n.status, n.execution_time, n.completed_at, r.source
-         FROM node_results n JOIN runs r ON r.id = n.run_id
-         WHERE n.project_id = ?1 AND n.unique_id = ?2
-         ORDER BY COALESCE(n.completed_at, r.started_at, '9999') DESC, n.run_id DESC LIMIT ?3",
+        "WITH ranked AS (
+            SELECT n.run_id, r.command, n.status, n.execution_time, n.completed_at, r.source,
+                   r.started_at, ROW_NUMBER() OVER (
+                       PARTITION BY r.source
+                       ORDER BY COALESCE(n.completed_at, r.started_at) DESC, n.run_id DESC
+                   ) AS position
+            FROM node_results n JOIN runs r ON r.id = n.run_id
+            WHERE n.project_id = ?1 AND n.unique_id = ?2
+         )
+         SELECT run_id, command, status, execution_time, completed_at, source, started_at
+         FROM ranked WHERE position <= ?3
+         ORDER BY COALESCE(completed_at, started_at) DESC, run_id DESC",
     )?;
     let rows = st
         .query_map(params![project_id, unique_id, limit], |r| {
@@ -704,6 +712,7 @@ pub fn node_history(
                 execution_time: r.get(3)?,
                 completed_at: r.get(4)?,
                 source: r.get(5)?,
+                run_started_at: r.get(6)?,
             })
         })?
         .collect();
@@ -2043,6 +2052,29 @@ mod tests {
             hist.iter().map(|h| h.source.as_str()).collect::<Vec<_>>(),
             vec!["prod", LOCAL]
         );
+    }
+
+    #[test]
+    fn recent_local_builds_do_not_evict_production_timings() {
+        let mut c = conn();
+        let p = insert_project(&c, "/a", "a").unwrap().unwrap();
+        let uid = "model.x.a";
+        let counts = BTreeMap::new();
+        let mut prod = result(uid, "success");
+        prod.completed_at = None;
+        prod.execution_time = Some(42.5);
+        insert_external_run(&mut c, &external(p, "inv-1", &counts), &[prod]).unwrap();
+        let mut dev = result(uid, "success");
+        let later = "2026-12-12T10:00:00.000Z";
+        dev.completed_at = Some(later.into());
+        local_run(&mut c, p, later, &[dev.clone()]);
+        let last = local_run(&mut c, p, later, &[dev]);
+        let hist = node_history(&c, p, uid, 1).unwrap();
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0].run_id, last);
+        assert_eq!(hist[1].source, "prod");
+        assert_eq!(hist[1].execution_time, Some(42.5));
+        assert!(hist[1].run_started_at.is_some());
     }
 
     #[test]

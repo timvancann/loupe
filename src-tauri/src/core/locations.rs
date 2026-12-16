@@ -567,6 +567,10 @@ mod tests {
         assert_eq!(a1.git_branch.as_deref(), Some("main"));
         assert_eq!(a1.git_sha.as_deref(), Some("abc123"));
         assert_eq!(a1.counts["fail"], 1);
+        let history = core.node_history(id, "model.p.x".into()).await.unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source, "prod");
+        assert_eq!(history[0].execution_time, Some(0.5));
         let detail = core.get_run(a1.id).await.unwrap();
         assert_eq!(detail.results.len(), 2);
         assert!(detail.log.is_empty());
@@ -732,6 +736,12 @@ mod tests {
             .find(|x| x.first_failure.is_some())
             .expect("build-b failed");
         let b = core.get_run(b.id).await.unwrap();
+        let history = core
+            .node_history(id, "seed.loupe_fixture.raw_orders".into())
+            .await
+            .unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(history.iter().all(|h| h.source == "prod" && h.execution_time.is_some()));
         let err = b
             .log_lines
             .iter()

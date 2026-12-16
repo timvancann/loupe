@@ -832,7 +832,7 @@ const runDetail = (id: number): RunDetail => {
 			summary: ext,
 			results: models.map((n, i) => {
 				const start = t0 + i * 11e3;
-				const dur = 6 + i * 4;
+				const dur = 6 + i * 4 + (id === 100 ? 5 : 0);
 				const failed = ext.status === 'error' && n.name === 'fct_orders';
 				return {
 					uniqueId: n.id,
@@ -2202,18 +2202,25 @@ export async function mockCall<T>(cmd: string, a: Record<string, unknown>): Prom
 		case 'get_diagnostics':
 			return r(mockDiagnostics());
 		case 'node_history': {
-			// newest first, headed by run 1, the run the model header shows as latest
+			// Imported timings match the results opened by the chart.
 			const n = nodes.find((x) => x.id === a.uniqueId);
 			const checks = simFreshOf(String(a.uniqueId))
 				.reverse()
-				.map((f) => ({ runId: f.runId, command: f.command, status: f.status, executionTime: 0.4, completedAt: f.at, source: 'local' }));
-			return r(
-				[...checks, ...Array.from({ length: 8 }, (_, i) => {
-					const ext = i % 3 === 1 && imported().length > 0;
-					if (i === 0) return { runId: 1, command: run1.command, status: n?.status ?? 'success', executionTime: run1Secs(String(a.uniqueId)), completedAt: iso(2 * 3600e3), source: 'local' };
-					return { runId: ext ? 100 + i : 10 - i, command: ext ? 'build --select tag:daily' : 'build', status: 'success', executionTime: 10 + Math.sin(i) * 4, completedAt: iso(i * 86400e3), source: ext ? 'prod' : 'local' };
-				})]
-			);
+				.map((f) => ({ runId: f.runId, command: f.command, status: f.status, executionTime: 0.4, completedAt: f.at, runStartedAt: null, source: 'local' }));
+			const external = imported().flatMap((run) => {
+				const result = runDetail(run.id).results.find((r) => r.uniqueId === a.uniqueId);
+				return result ? [{
+					runId: run.id, source: run.source, command: run.command, runStartedAt: run.startedAt,
+					status: result.status, executionTime: result.executionTime, completedAt: result.completedAt
+				}] : [];
+			});
+			const local = Array.from({ length: 6 }, (_, i) => ({
+				runId: i === 0 ? 1 : 10 - i, source: 'local', command: i === 0 ? run1.command : 'build',
+				status: i === 0 ? n?.status ?? 'success' : 'success',
+				executionTime: i === 0 ? run1Secs(String(a.uniqueId)) : 10 + Math.sin(i) * 4,
+				completedAt: iso(i === 0 ? 2 * 3600e3 : i * 86400e3), runStartedAt: null
+			}));
+			return r([...checks, ...external, ...local].sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')));
 		}
 		case 'get_changes':
 			return r(changesState(Boolean(a.refresh)));

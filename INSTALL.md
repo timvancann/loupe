@@ -33,6 +33,8 @@ You can keep production and CI artifacts outside the Git repository. Mount or sy
 2. Select **Choose folder**, pick the folder containing that project's dbt metadata, and select **Add**.
 3. Check the last attempt and last successful sync for each folder under **Run sources**. If a folder is unavailable, remount it. Use **Sync** on the Runs page to pick up new runs. Loupe also scans locations when you open the project.
 
+Open an asset’s **Overview → Run duration** to see its latest 30 results per source. Loupe shows `prod` first when it has timings. Use **History from** to switch sources without changing your dbt target. Each bar opens that asset’s result in the run. Skipped results and missing durations stay in the table and are excluded from the median.
+
 Loupe looks for `run/invocations/*.parquet` and `run/results/*.parquet` under the selected folder, including nested directories. These are the files dbt writes with `--metadata-dir`. Loupe reads the folder without modifying it and keeps imported history locally, even if you later remove the location.
 
 For live development and tests, see [Contributing](CONTRIBUTING.md).
