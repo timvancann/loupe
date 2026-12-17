@@ -4,8 +4,8 @@
 
 Get the installer for your OS from the [latest release](https://github.com/timvancann/loupe/releases/latest). Loupe is a free project without paid Apple or Microsoft signing certificates, so both systems ask you to confirm the first launch.
 
-- **macOS.** Open the `.dmg` and drag Loupe to Applications. Open it once and dismiss the warning, then go to **System Settings → Privacy & Security**, choose **Open Anyway** and confirm. The download runs on Apple Silicon and Intel.
-- **Windows.** Run the `-setup.exe`. If SmartScreen shows **Windows protected your PC**, choose **More info** and then **Run anyway**. Loupe installs for your user account without administrator rights.
+- **macOS.** Open [Loupe-macOS.dmg](https://github.com/timvancann/loupe/releases/latest/download/Loupe-macOS.dmg) and drag Loupe to Applications. Open it once and dismiss the warning, then go to **System Settings → Privacy & Security**, choose **Open Anyway** and confirm. The download runs on Apple Silicon and Intel.
+- **Windows.** Run [Loupe-Windows-setup.exe](https://github.com/timvancann/loupe/releases/latest/download/Loupe-Windows-setup.exe). If SmartScreen shows **Windows protected your PC**, choose **More info** and then **Run anyway**. Loupe installs for your user account without administrator rights.
 
 You can check that a download was built from this repository by GitHub Actions before you approve it. With the [GitHub CLI](https://cli.github.com/), run `gh attestation verify <file> --repo timvancann/loupe`. Each release also lists SHA-256 checksums in `SHA256SUMS`.
 

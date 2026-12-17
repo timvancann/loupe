@@ -19,8 +19,8 @@ Pick a model to inspect its SQL, follow its upstream and downstream dependencies
 
 | OS | How |
 | --- | --- |
-| macOS (Apple Silicon and Intel) | Download the `.dmg` from the [latest release](https://github.com/timvancann/loupe/releases/latest) |
-| Windows (x64) | Download the `-setup.exe` from the [latest release](https://github.com/timvancann/loupe/releases/latest) |
+| macOS (Apple Silicon and Intel) | [Download Loupe-macOS.dmg](https://github.com/timvancann/loupe/releases/latest/download/Loupe-macOS.dmg) |
+| Windows (x64) | [Download Loupe-Windows-setup.exe](https://github.com/timvancann/loupe/releases/latest/download/Loupe-Windows-setup.exe) |
 | Linux | [Build from source](INSTALL.md#prerequisites) |
 
 The installers are not signed with paid certificates, so macOS and Windows ask you to confirm the first launch. [INSTALL.md](INSTALL.md#download-an-installer) shows how, and how to verify a download first.
