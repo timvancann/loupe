@@ -701,6 +701,8 @@ export interface ChangeNode {
 	/** renamed: the old file path */
 	renamedFrom: string | null;
 	latestStatus: Status | null;
+	/** Its attached tests in their latest local results (none for deleted and disabled nodes). */
+	tests: TestCounts;
 }
 
 export interface ImpactNode {
@@ -712,7 +714,8 @@ export interface ImpactNode {
 	depth: number;
 	/** Names of the roots it is reached from. */
 	via: string[];
-	testCount: number;
+	/** Its attached tests in their latest local results. */
+	tests: TestCounts;
 	latestStatus: Status | null;
 	flags: ImpactFlag[];
 }

@@ -1370,11 +1370,11 @@ const MY_DEV_DIR = '/Users/demo/Library/Caches/dev.loupe.app/projects/1/my-dev';
 const deferSetting: { path: string | null; enabled: boolean } = { path: PROD_DIR, enabled: false };
 
 const mockRoots: ChangeNode[] = [
-	{ uniqueId: 'model.jaffle.stg_payments', name: 'stg_payments', resourceType: 'model', change: 'modified', path: 'models/staging/stg_payments.sql', renamedFrom: null, latestStatus: 'warn' },
-	{ uniqueId: 'model.jaffle.int_refunds', name: 'int_refunds', resourceType: 'model', change: 'added', path: 'models/intermediate/int_refunds.sql', renamedFrom: null, latestStatus: null },
-	{ uniqueId: 'model.jaffle.stg_orders', name: 'stg_orders', resourceType: 'model', change: 'renamed', path: 'models/staging/stg_orders.sql', renamedFrom: 'models/staging/stg_order.sql', latestStatus: 'success' },
-	{ uniqueId: 'model.jaffle.old_customers', name: 'old_customers', resourceType: 'model', change: 'deleted', path: 'models/marts/old_customers.sql', renamedFrom: null, latestStatus: 'success' },
-	{ uniqueId: 'model.jaffle.legacy_orders', name: 'legacy_orders', resourceType: 'model', change: 'disabled', path: 'models/marts/legacy_orders.sql', renamedFrom: null, latestStatus: null }
+	{ uniqueId: 'model.jaffle.stg_payments', name: 'stg_payments', resourceType: 'model', change: 'modified', path: 'models/staging/stg_payments.sql', renamedFrom: null, latestStatus: 'warn', tests: { total: 3, failing: 1, run: 3 } },
+	{ uniqueId: 'model.jaffle.int_refunds', name: 'int_refunds', resourceType: 'model', change: 'added', path: 'models/intermediate/int_refunds.sql', renamedFrom: null, latestStatus: null, tests: { total: 2, failing: 0, run: 0 } },
+	{ uniqueId: 'model.jaffle.stg_orders', name: 'stg_orders', resourceType: 'model', change: 'renamed', path: 'models/staging/stg_orders.sql', renamedFrom: 'models/staging/stg_order.sql', latestStatus: 'success', tests: { total: 4, failing: 0, run: 4 } },
+	{ uniqueId: 'model.jaffle.old_customers', name: 'old_customers', resourceType: 'model', change: 'deleted', path: 'models/marts/old_customers.sql', renamedFrom: null, latestStatus: 'success', tests: { total: 0, failing: 0, run: 0 } },
+	{ uniqueId: 'model.jaffle.legacy_orders', name: 'legacy_orders', resourceType: 'model', change: 'disabled', path: 'models/marts/legacy_orders.sql', renamedFrom: null, latestStatus: null, tests: { total: 0, failing: 0, run: 0 } }
 ];
 const buildable = mockRoots.filter((r) => r.change !== 'deleted' && r.change !== 'disabled');
 
@@ -1399,11 +1399,11 @@ const mockUnmapped: ChangedFile[] = [mockFiles[5]];
 /** `perDepth` impacted nodes per depth 1..4. A few real nodes first, then generated ones. */
 function mockImpact(perDepth: number[]): ImpactNode[] {
 	const real: ImpactNode[] = [
-		{ uniqueId: 'model.jaffle.int_order_payments', name: 'int_order_payments', resourceType: 'model', materialization: 'ephemeral', depth: 1, via: ['stg_payments'], testCount: 0, latestStatus: 'success', flags: ['untested'] },
-		{ uniqueId: 'model.jaffle.fct_orders', name: 'fct_orders', resourceType: 'model', materialization: 'table', depth: 1, via: ['stg_orders'], testCount: 2, latestStatus: 'error', flags: ['failing'] },
-		{ uniqueId: 'snapshot.jaffle.orders_snapshot', name: 'orders_snapshot', resourceType: 'snapshot', materialization: 'snapshot', depth: 1, via: ['stg_orders'], testCount: 0, latestStatus: 'success', flags: ['untested'] },
-		{ uniqueId: 'model.jaffle.dim_customers', name: 'dim_customers', resourceType: 'model', materialization: 'table', depth: 2, via: ['stg_orders', 'stg_payments'], testCount: 2, latestStatus: 'skipped', flags: [] },
-		{ uniqueId: 'exposure.jaffle.weekly_kpis', name: 'weekly_kpis', resourceType: 'exposure', materialization: null, depth: 3, via: ['stg_orders', 'stg_payments'], testCount: 0, latestStatus: null, flags: ['exposure'] }
+		{ uniqueId: 'model.jaffle.int_order_payments', name: 'int_order_payments', resourceType: 'model', materialization: 'ephemeral', depth: 1, via: ['stg_payments'], tests: { total: 0, failing: 0, run: 0 }, latestStatus: 'success', flags: ['untested'] },
+		{ uniqueId: 'model.jaffle.fct_orders', name: 'fct_orders', resourceType: 'model', materialization: 'table', depth: 1, via: ['stg_orders'], tests: { total: 2, failing: 1, run: 2 }, latestStatus: 'error', flags: ['failing'] },
+		{ uniqueId: 'snapshot.jaffle.orders_snapshot', name: 'orders_snapshot', resourceType: 'snapshot', materialization: 'snapshot', depth: 1, via: ['stg_orders'], tests: { total: 0, failing: 0, run: 0 }, latestStatus: 'success', flags: ['untested'] },
+		{ uniqueId: 'model.jaffle.dim_customers', name: 'dim_customers', resourceType: 'model', materialization: 'table', depth: 2, via: ['stg_orders', 'stg_payments'], tests: { total: 2, failing: 0, run: 0 }, latestStatus: 'skipped', flags: [] },
+		{ uniqueId: 'exposure.jaffle.weekly_kpis', name: 'weekly_kpis', resourceType: 'exposure', materialization: null, depth: 3, via: ['stg_orders', 'stg_payments'], tests: { total: 0, failing: 0, run: 0 }, latestStatus: null, flags: ['exposure'] }
 	];
 	const prefix = ['int', 'fct', 'mart', 'rpt'];
 	const out: ImpactNode[] = [];
@@ -1429,8 +1429,8 @@ function mockImpact(perDepth: number[]): ImpactNode[] {
 				materialization: incremental ? 'incremental' : depth === 1 ? 'view' : 'table',
 				depth,
 				via: [buildable[i % buildable.length].name, ...(i % 4 === 0 ? [buildable[(i + 1) % buildable.length].name] : [])],
-				testCount,
-				latestStatus: notBuilt ? null : failing ? 'fail' : 'success',
+				tests: { total: testCount, failing: failing ? 1 : 0, run: notBuilt ? 0 : testCount },
+				latestStatus: notBuilt ? null : 'success',
 				flags
 			});
 		}
@@ -1572,7 +1572,8 @@ const cmpRoot = (name: string, change: ChangeNode['change'] = 'modified', resour
 	change,
 	path: `models/marts/${name}.sql`,
 	renamedFrom: null,
-	latestStatus: 'success'
+	latestStatus: 'success',
+	tests: { total: 2, failing: 0, run: 2 }
 });
 const compareRoots: ChangeNode[] = [
 	cmpRoot('fct_orders_daily'),

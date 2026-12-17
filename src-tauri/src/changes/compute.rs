@@ -1,7 +1,9 @@
 //! Roots, classification and impact (plan Task 5, changes spec §1.4 to §1.6, D4 and D6): the
 //! `Z052` ls parser, `classify`, `impact`, `selector` and `build_command`.
 
-use crate::types::{ChangeKind, ChangeNode, ChangedFile, FileStatus, ImpactFlag, ImpactNode};
+use crate::types::{
+    ChangeKind, ChangeNode, ChangedFile, FileStatus, ImpactFlag, ImpactNode, TestCounts,
+};
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -168,6 +170,35 @@ impl SlimManifest {
     fn is_disabled(&self, id: &str) -> bool {
         self.disabled.contains_key(id)
     }
+
+    /// The data tests attached to a node (unit tests left out, as everywhere on the page).
+    fn tests_of<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a str> + 'a {
+        self.child_map
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(|c| c.starts_with("test."))
+    }
+
+    /// How a node's attached tests did in their latest local results.
+    pub fn test_counts(&self, id: &str, status: impl Fn(&str) -> Option<String>) -> TestCounts {
+        let mut c = TestCounts::default();
+        for t in self.tests_of(id) {
+            c.total += 1;
+            if let Some(s) = status(t) {
+                c.run += 1;
+                if is_failing(&s) {
+                    c.failing += 1;
+                }
+            }
+        }
+        c
+    }
+}
+
+fn is_failing(status: &str) -> bool {
+    matches!(status, "error" | "fail" | "runtime error")
 }
 
 impl SlimNode {
@@ -280,6 +311,7 @@ pub fn classify(
                     .or(cur.and_then(|n| n.original_file_path.clone())),
                 renamed_from: None,
                 latest_status: status(&r.unique_id),
+                tests: current.test_counts(&r.unique_id, &status),
             },
             selector,
         });
@@ -307,6 +339,7 @@ pub fn classify(
                 path: n.original_file_path.clone(),
                 renamed_from: None,
                 latest_status: status(&n.unique_id),
+                tests: TestCounts::default(),
             },
             selector: None,
         });
@@ -341,7 +374,8 @@ pub fn classify(
     out
 }
 
-/// Changed files that map to no root: neither a root's file nor the YAML that patches it.
+/// Changed files that map to no root: neither a root's file, the YAML that patches it, nor the
+/// file of a test attached to it (a changed test counts on its node, changes spec §1.4).
 pub fn unmapped_files(
     files: &[ChangedFile],
     roots: &[ChangeNode],
@@ -359,6 +393,11 @@ pub fn unmapped_files(
         for m in [current, base] {
             if let Some(p) = m.get(&r.unique_id).and_then(SlimNode::patch_file) {
                 mapped.insert(p);
+            }
+            for t in m.tests_of(&r.unique_id) {
+                if let Some(p) = m.nodes.get(t).and_then(|t| t.original_file_path.as_deref()) {
+                    mapped.insert(p);
+                }
             }
         }
     }
@@ -448,22 +487,18 @@ pub fn impact(
         if !IMPACT_TYPES.contains(&n.resource_type.as_str()) {
             continue;
         }
-        let test_count = current
-            .child_map
-            .get(*id)
-            .map(|c| c.iter().filter(|c| c.starts_with("test.")).count())
-            .unwrap_or(0) as u32;
+        let tests = current.test_counts(id, local.status);
         let latest = (local.status)(id);
         let mat = n.config.materialized.clone();
         let mut flags = Vec::new();
-        if matches!(latest.as_deref(), Some("error" | "fail" | "runtime error")) {
+        if latest.as_deref().is_some_and(is_failing) || tests.failing > 0 {
             flags.push(ImpactFlag::Failing);
         }
         if mat.as_deref() == Some("incremental") {
             flags.push(ImpactFlag::Incremental);
         }
         let is_exposure = n.resource_type == "exposure";
-        if test_count == 0 && !is_exposure {
+        if tests.total == 0 && !is_exposure {
             flags.push(ImpactFlag::Untested);
         }
         if is_exposure {
@@ -483,7 +518,7 @@ pub fn impact(
                 .get(id)
                 .map(|v| v.iter().cloned().collect())
                 .unwrap_or_default(),
-            test_count,
+            tests,
             latest_status: latest,
             flags,
         });
@@ -686,15 +721,31 @@ mod tests {
     fn unmapped_files_skip_root_files_and_patches() {
         let mut n = node("model.p.a", "models/a.sql");
         n["patch_path"] = json!("p://models/schema.yml");
-        let current = manifest(json!({"nodes": {"model.p.a": n}}));
+        let current = manifest(json!({
+            "nodes": {
+                "model.p.a": n,
+                "model.p.b": node("model.p.b", "models/b.sql"),
+                "test.p.a_ok": node("test.p.a_ok", "data-tests/a_ok.sql"),
+                "test.p.b_ok": node("test.p.b_ok", "data-tests/b_ok.sql"),
+            },
+            "child_map": {"model.p.a": ["test.p.a_ok"], "model.p.b": ["test.p.b_ok"]}
+        }));
         let roots = classify(
             &[ls("model.p.a", "models/a.sql")],
             &SlimManifest::default(),
             &current,
             &[],
-            |_| None,
+            |id| (id == "test.p.a_ok").then(|| "fail".to_string()),
         )
         .roots;
+        assert_eq!(
+            roots[0].tests,
+            TestCounts {
+                total: 1,
+                failing: 1,
+                run: 1
+            }
+        );
         let f = |p: &str| ChangedFile {
             status: FileStatus::Modified,
             path: p.into(),
@@ -704,12 +755,15 @@ mod tests {
             f("models/a.sql"),
             f("models/schema.yml"),
             f("models/b.sql"),
+            f("data-tests/a_ok.sql"),
+            f("data-tests/b_ok.sql"),
             f("README.md"),
         ];
         let un = unmapped_files(&files, &roots, &current, &SlimManifest::default());
+        // a's test counts on a; b is no root, so its test stays unmapped
         assert_eq!(
             un.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
-            vec!["models/b.sql", "README.md"]
+            vec!["models/b.sql", "data-tests/b_ok.sql", "README.md"]
         );
     }
 
@@ -760,7 +814,14 @@ mod tests {
         let c = by("c");
         assert_eq!(c.depth, 1);
         assert_eq!(c.via, vec!["a", "b"]);
-        assert_eq!(c.test_count, 1);
+        assert_eq!(
+            c.tests,
+            TestCounts {
+                total: 1,
+                failing: 0,
+                run: 0
+            }
+        );
         assert_eq!(c.flags, vec![ImpactFlag::Failing, ImpactFlag::Incremental]);
         let d = by("d");
         assert_eq!(d.via, vec!["a", "b"]);
@@ -774,6 +835,46 @@ mod tests {
         assert_eq!(dash.flags, vec![ImpactFlag::Exposure]);
         assert_eq!(exps, vec!["exposure.p.dash"]);
         assert!(imp.windows(2).all(|w| w[0].depth <= w[1].depth));
+    }
+
+    #[test]
+    fn a_failing_test_marks_its_node_failing() {
+        let current = manifest(json!({
+            "nodes": {
+                "model.p.a": node("model.p.a", "a.sql"),
+                "model.p.b": node("model.p.b", "b.sql"),
+                "test.p.t1": node("test.p.t1", "s.yml"),
+                "test.p.t2": node("test.p.t2", "s.yml"),
+            },
+            "child_map": {"model.p.a": ["model.p.b"], "model.p.b": ["test.p.t1", "test.p.t2"]}
+        }));
+        let roots = classify(&[ls("model.p.a", "a.sql")], &current, &current, &[], |_| {
+            None
+        })
+        .roots;
+        let status = |id: &str| match id {
+            "model.p.b" => Some("success".to_string()),
+            "test.p.t1" => Some("fail".to_string()),
+            _ => None,
+        };
+        let built = HashMap::from([("model.p.b".to_string(), None)]);
+        let (imp, _) = impact(
+            &current,
+            &roots,
+            &Local {
+                status: &status,
+                built: &built,
+            },
+        );
+        assert_eq!(
+            imp[0].tests,
+            TestCounts {
+                total: 2,
+                failing: 1,
+                run: 1
+            }
+        );
+        assert_eq!(imp[0].flags, vec![ImpactFlag::Failing]);
     }
 
     #[test]

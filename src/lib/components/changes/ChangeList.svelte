@@ -2,7 +2,8 @@
 	// The Changed section and the impact by depth as one list of fixed-height rows, windowed above
 	// 200 rows like the result grid. The node menu works on every row that is still a node.
 	import type { ChangeBaseKind, ChangeSet } from '#lib/api.ts';
-	import { depthSummary, rows as buildRows, windowRange, type Chip } from '#lib/changes.ts';
+	import type { TestCounts } from '#lib/api.ts';
+	import { depthSummary, rows as buildRows, testsCell, windowRange, type Chip } from '#lib/changes.ts';
 	import {
 		CHANGED_TITLE,
 		UNSUPPORTED,
@@ -56,13 +57,18 @@
 	const statusText = (s: string | null) => s ?? 'not run';
 </script>
 
+{#snippet testsOf(c: TestCounts)}
+	{@const t = testsCell(c)}
+	<span class="st tests" title={t.title}>{#if t.status}<StatusGlyph status={t.status} size={12} />{/if}<span class:muted={t.muted}>{t.text}</span></span>
+{/snippet}
+
 <div class="scroll" class:dim bind:clientHeight={height} onscroll={(e) => (scrollTop = (e.currentTarget as HTMLElement).scrollTop)}>
 	<div class="list" style:height="{list.length * ROW}px">
 		<div class="win" style:transform="translateY({range[0] * ROW}px)">
 			{#each slice as r, i (range[0] + i)}
 				{#if r.kind === 'heading'}
 					{#if r.label === 'Downstream'}
-						<div class="row impact head"><span>{r.label}</span><span>Materialization</span><span>Status</span><span class="num">Tests</span><span>Via</span><span></span></div>
+						<div class="row impact head"><span>{r.label}</span><span>Materialization</span><span>Status</span><span>Tests</span><span>Via</span><span></span></div>
 					{:else}
 						<div class="row head"><span>{r.label}</span></div>
 					{/if}
@@ -86,6 +92,7 @@
 							{:else if n.change === 'disabled'}<span class="muted">disabled</span>
 							{:else}<StatusGlyph status={n.latestStatus ?? 'never'} /> <span class:muted={!n.latestStatus}>{statusText(n.latestStatus)}</span>{/if}
 						</span>
+						{#if gone}<span></span>{:else}{@render testsOf(n.tests)}{/if}
 						{#if compare}
 							{@const d = compare.nodes.get(n.uniqueId)}
 							<span class="cmpcell">
@@ -200,11 +207,10 @@
 						</span>
 						<span class="muted ellipsis">{n.materialization ?? ''}</span>
 						<span class="st"><StatusGlyph status={n.latestStatus ?? 'never'} /> <span class:muted={!n.latestStatus}>{statusText(n.latestStatus)}</span></span>
-						<span class="num" class:muted={!n.testCount}>{n.testCount}</span>
+						{@render testsOf(n.tests)}
 						<span class="muted ellipsis" title={n.via.join(', ')}>{n.via.join(', ')}</span>
 						<span class="flags">
 							{#if n.flags.includes('incremental')}<span class="chip" title="may need --full-refresh">incremental</span>{/if}
-							{#if n.flags.includes('untested')}<span class="chip">no tests</span>{/if}
 							{#if n.flags.includes('notBuilt')}<span class="chip" title="No successful build in local run history">not built yet</span>{/if}
 						</span>
 					</div>
@@ -249,13 +255,16 @@
 		padding-top: 6px;
 	}
 	.root {
-		grid-template-columns: 22px minmax(140px, 2fr) minmax(120px, 2fr) 110px;
+		grid-template-columns: 22px minmax(140px, 2fr) minmax(120px, 2fr) 110px 110px;
 	}
 	.root.cmp {
-		grid-template-columns: 22px minmax(140px, 2fr) minmax(120px, 2fr) 110px 220px;
+		grid-template-columns: 22px minmax(140px, 2fr) minmax(120px, 2fr) 110px 110px 220px;
 	}
 	.impact {
-		grid-template-columns: minmax(140px, 2fr) 92px 100px 40px minmax(80px, 1.5fr) 240px;
+		grid-template-columns: minmax(140px, 2fr) 92px 100px 110px minmax(80px, 1.5fr) 240px;
+	}
+	.tests {
+		gap: 5px;
 	}
 	.cmpcell {
 		display: inline-flex;
@@ -329,12 +338,6 @@
 	}
 	.cmpdetail:not(.cmpcols) {
 		padding-left: 64px;
-	}
-	.impact.head .num {
-		text-align: right;
-	}
-	.impact .num {
-		text-align: right;
 	}
 	.name {
 		display: flex;

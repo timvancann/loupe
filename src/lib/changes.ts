@@ -1,7 +1,7 @@
 // Pure logic behind the Changes page (changes spec §2): filter chips, depth groups, row order,
 // the flat row list the page windows, and the Build confirm threshold.
 
-import type { ChangeBaseKind, ChangeKind, ChangeNode, ChangeSet, ImpactFlag, ImpactNode } from './api';
+import type { ChangeBaseKind, ChangeKind, ChangeNode, ChangeSet, ImpactFlag, ImpactNode, TestCounts } from './api';
 import type { CompareRow } from './compare';
 import { nodeHref } from './paths';
 
@@ -184,6 +184,16 @@ const BASE_WORD: Record<ChangeBaseKind, string> = { uncommitted: 'HEAD', branch:
 /** D8: the badge letters and their tooltip, e.g. "modified vs merge base". */
 export const badgeText = (change: ChangeKind) => BADGE[change][0];
 export const badgeTitle = (change: ChangeKind, base: ChangeBaseKind) => `${BADGE[change][1]} vs ${BASE_WORD[base]}`;
+
+/** The Tests cell: a status glyph and "4 pass", "1 of 4 fail", "2 of 4 pass", "4 not run" or "no tests". */
+export function testsCell(c: TestCounts): { status: string | null; text: string; title: string; muted: boolean } {
+	if (!c.total) return { status: null, text: 'no tests', title: 'No data tests attached', muted: true };
+	const of = `${c.run} of ${c.total} ${c.total === 1 ? 'test has' : 'tests have'} a local result`;
+	if (c.failing) return { status: 'fail', text: `${c.failing} of ${c.total} fail`, title: `${c.failing} failing; ${of}`, muted: false };
+	if (!c.run) return { status: 'never', text: `${c.total} not run`, title: 'No local results for these tests yet', muted: true };
+	if (c.run < c.total) return { status: 'pass', text: `${c.run} of ${c.total} pass`, title: `${of}; the rest have not run`, muted: false };
+	return { status: 'pass', text: `${c.total} pass`, title: 'Every attached test passed in its latest local result', muted: false };
+}
 
 /** Production manifest older than this gets the warn glyph. */
 export const PROD_WARN_SECS = 24 * 3600;

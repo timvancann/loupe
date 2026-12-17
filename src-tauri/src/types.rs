@@ -801,12 +801,15 @@ pub struct ChangeNode {
     pub renamed_from: Option<String>,
     /// Newest local status.
     pub latest_status: Option<Status>,
+    /// The node's attached tests in their latest local results (none for deleted and disabled
+    /// nodes).
+    pub tests: TestCounts,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ImpactFlag {
-    /// Latest local status is error or fail.
+    /// Latest local status is error or fail, or an attached test's is.
     Failing,
     /// Materialized incremental: "may need `--full-refresh`".
     Incremental,
@@ -829,7 +832,8 @@ pub struct ImpactNode {
     pub depth: u32,
     /// Names of the roots it is reached from at that depth.
     pub via: Vec<String>,
-    pub test_count: u32,
+    /// The node's attached tests in their latest local results.
+    pub tests: TestCounts,
     pub latest_status: Option<Status>,
     pub flags: Vec<ImpactFlag>,
 }

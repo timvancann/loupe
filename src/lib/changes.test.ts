@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChangeNode, ImpactFlag, ImpactNode } from './api';
 import {
 	badgeText, badgeTitle, buildableRoots, chipCounts, chipText, depthSummary, filterImpact, groupByDepth, lineageHref, needsConfirm, orderRoots, rows,
-	selectorOf, sortImpact, windowRange
+	selectorOf, sortImpact, testsCell, windowRange
 } from './changes';
 import { mockDefaultChangeSet } from './mock';
 
@@ -13,7 +13,7 @@ const imp = (name: string, depth: number, flags: ImpactFlag[] = []): ImpactNode 
 	materialization: 'table',
 	depth,
 	via: ['a'],
-	testCount: flags.includes('untested') ? 0 : 1,
+	tests: { total: flags.includes('untested') ? 0 : 1, failing: 0, run: 0 },
 	latestStatus: null,
 	flags
 });
@@ -24,7 +24,8 @@ const root = (name: string, change: ChangeNode['change']): ChangeNode => ({
 	change,
 	path: null,
 	renamedFrom: null,
-	latestStatus: null
+	latestStatus: null,
+	tests: { total: 0, failing: 0, run: 0 }
 });
 
 describe('changes: sorting and grouping', () => {
@@ -125,5 +126,16 @@ describe('changes: build and links', () => {
 		expect((['added', 'modified', 'deleted', 'renamed', 'disabled'] as const).map(badgeText)).toEqual(['A', 'M', 'D', 'R', 'Off']);
 		expect(badgeTitle('disabled', 'production')).toBe('disabled vs production manifest');
 		expect(badgeTitle('renamed', 'branch')).toBe('renamed vs merge base');
+	});
+});
+
+describe('changes: tests cell', () => {
+	const c = (total: number, failing: number, run: number) => testsCell({ total, failing, run });
+	it('says how the attached tests did', () => {
+		expect(c(0, 0, 0)).toMatchObject({ status: null, text: 'no tests', muted: true });
+		expect(c(4, 0, 0)).toMatchObject({ status: 'never', text: '4 not run', muted: true });
+		expect(c(4, 1, 2)).toMatchObject({ status: 'fail', text: '1 of 4 fail' });
+		expect(c(4, 0, 3)).toMatchObject({ status: 'pass', text: '3 of 4 pass' });
+		expect(c(4, 0, 4)).toMatchObject({ status: 'pass', text: '4 pass', muted: false });
 	});
 });
