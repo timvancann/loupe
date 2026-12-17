@@ -26,6 +26,12 @@ cargo clippy --locked --all-targets -- -D warnings
 
 Install Clippy with `rustup component add clippy` if needed. The default tests use local fixtures. Some ignored tests execute real dbt commands or read external artifacts. Review the instructions in [real_dbt.rs](src-tauri/tests/real_dbt.rs) before opting in.
 
+CI runs these checks for every pull request, with the Rust checks on macOS, Windows and Linux.
+
+## Releases
+
+Set the same version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`, then push a matching tag such as `v0.2.0`. The release workflow builds the macOS and Windows installers and opens a draft GitHub Release with checksums and build attestations. Download and test the installers before publishing the draft. To try the build without releasing, run the workflow manually from the Actions tab.
+
 ## Pull requests
 
 Keep the change focused, explain the user-visible effect, and include a regression test for bug fixes. List the checks you ran and any you skipped. Check your diff for private paths, identifiers, credentials and warehouse data before committing. Use a GitHub no-reply address if you want to keep your commit email private.

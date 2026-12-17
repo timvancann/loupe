@@ -1,6 +1,19 @@
-# Install Loupe from source
+# Install Loupe
+
+## Download an installer
+
+Get the installer for your OS from the [latest release](https://github.com/timvancann/loupe/releases/latest). Loupe is a free project without paid Apple or Microsoft signing certificates, so both systems ask you to confirm the first launch.
+
+- **macOS.** Open the `.dmg` and drag Loupe to Applications. Open it once and dismiss the warning, then go to **System Settings → Privacy & Security**, choose **Open Anyway** and confirm. The download runs on Apple Silicon and Intel.
+- **Windows.** Run the `-setup.exe`. If SmartScreen shows **Windows protected your PC**, choose **More info** and then **Run anyway**. Loupe installs for your user account without administrator rights.
+
+You can check that a download was built from this repository by GitHub Actions before you approve it. With the [GitHub CLI](https://cli.github.com/), run `gh attestation verify <file> --repo timvancann/loupe`. Each release also lists SHA-256 checksums in `SHA256SUMS`.
+
+On Linux, or if you prefer not to run an unsigned download, build from source.
 
 ## Prerequisites
+
+To build Loupe from source you need the following.
 
 - Git, [Node.js 24 LTS](https://nodejs.org/) with npm, and [stable Rust](https://rustup.rs/) with Cargo.
 - Follow the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. Linux needs WebKitGTK 4.1 development files and a graphical session. macOS needs Xcode Command Line Tools. Windows needs Microsoft C++ Build Tools, WebView2 and the MSVC Rust toolchain.
