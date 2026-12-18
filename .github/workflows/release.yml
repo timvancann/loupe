@@ -45,6 +45,37 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npx tauri build ${{ matrix.args }} -- --locked
+      - name: Install and launch the Windows build
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          $install = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Start-Process "$env:LOCALAPPDATA/loupe/loupe.exe" -PassThru
+          try {
+            if ($app.WaitForExit(10000)) { throw "Loupe exited during startup" }
+            if (!(Test-Path "$env:APPDATA/dev.loupe.app/loupe.sqlite")) { throw "Database missing" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - name: Mount and launch the universal macOS build
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          volume="$RUNNER_TEMP/loupe-dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          trap 'hdiutil detach "$volume"' EXIT
+          ditto "$volume/loupe.app" "$RUNNER_TEMP/loupe.app"
+          app="$RUNNER_TEMP/loupe.app/Contents/MacOS/loupe"
+          lipo -verify_arch arm64 x86_64 "$app"
+          "$app" &
+          pid=$!
+          sleep 10
+          kill -0 "$pid"
+          kill "$pid"
+          test -f "$HOME/Library/Application Support/dev.loupe.app/loupe.sqlite"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ runner.os }}
@@ -67,9 +98,9 @@ jobs:
           merge-multiple: true
       # Fixed names keep the releases/latest/download links in the docs working.
       - run: |
-          mv *.dmg Loupe-macOS.dmg
-          mv *-setup.exe Loupe-Windows-setup.exe
-          sha256sum * > SHA256SUMS
+          mv -- *.dmg Loupe-macOS.dmg
+          mv -- *-setup.exe Loupe-Windows-setup.exe
+          sha256sum -- * > SHA256SUMS
         working-directory: dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
