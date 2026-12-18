@@ -12,6 +12,7 @@
 	import { page } from '$app/state';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { isTypingTarget, matchKey } from '#lib/keys.ts';
+	import { selectFieldText } from '#lib/selectText.ts';
 	import { runAction } from '#lib/actions.ts';
 	import { LAST_PAGE_KEY } from '#lib/paths.ts';
 	import TopBar from '#lib/components/shell/TopBar.svelte';
@@ -31,9 +32,17 @@
 
 	onMount(() => {
 		app.init();
+		const select = (e: KeyboardEvent) => {
+			if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing && e.key.toLowerCase() === 'a' && selectFieldText()) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
+		};
+		window.addEventListener('keydown', select, true);
 		// Reopen the last project page on start (only on the first load at the root).
 		const last = localStorage.getItem(LAST_PAGE_KEY);
 		if (page.url.pathname === '/' && last?.startsWith('/project/')) goto(last, { replace: true });
+		return () => window.removeEventListener('keydown', select, true);
 	});
 
 	afterNavigate(({ to }) => {

@@ -3,6 +3,8 @@
 import { goto } from '$app/navigation';
 import { api } from './api.ts';
 import { app } from './stores/app.svelte.ts';
+import { openSql } from './openSql';
+import type { DraftKind } from './sqlDraft';
 import { nodeHref } from './paths.ts';
 import { nodeSelector, scopedCommand, selector, type Scope, type Verb } from './keys.ts';
 
@@ -78,6 +80,14 @@ async function copyRelation(pid: number, n: NodeLike) {
 	}
 }
 
+async function queryNode(pid: number, n: NodeLike, kind: DraftKind) {
+	try {
+		openSql(pid, await api.getNode(pid, n.uniqueId), kind);
+	} catch (e) {
+		app.error(e);
+	}
+}
+
 async function openInEditor(pid: number, n: NodeLike) {
 	try {
 		await api.openInEditor(pid, n.uniqueId);
@@ -108,6 +118,13 @@ export function nodeItems(n: NodeLike): MenuItem[] {
 		{ label: 'Copy relation', run: () => void copyRelation(pid, n) },
 		{ label: 'Copy selector', hint: sel, run: () => void copy(sel) }
 	];
+	if (runs.length || n.resourceType === 'test') {
+		const items: MenuItem[] = [];
+		if (runs.length) items.push({ label: 'Select all columns', run: () => void queryNode(pid, n, 'relation') });
+		if (['model', 'snapshot', 'test'].includes(n.resourceType))
+			items.push({ label: 'Compiled SQL', run: () => void queryNode(pid, n, 'compiled') });
+		rest.splice(1, 0, { label: 'Open in SQL', items });
+	}
 	if (runs.length) rest[0] = { ...rest[0], divider: true };
 	// picking an action is done with search: close the palette when the menu came from there
 	const done = (it: MenuItem): MenuItem => ({

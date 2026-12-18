@@ -3,6 +3,7 @@
 // sheet never disagree. Items run through runAction, as the keys do. Plain-key bindings get no
 // accelerator, since a menu key would steal typing.
 
+import { selectFieldText } from './selectText';
 import { inTauri } from './api';
 import { runAction } from './actions';
 import { accelerator, BINDINGS, type Binding } from './keys';
@@ -50,6 +51,12 @@ export async function installMenu() {
 		const items = [];
 		for (const it of sub.items) {
 			if (it.kind === 'separator') items.push(await PredefinedMenuItem.new({ item: 'Separator' }));
+			else if (it.kind === 'predefined' && it.item === 'SelectAll') {
+				items.push(await MenuItem.new({
+					id: 'select-all', text: 'Select All', accelerator: 'CmdOrCtrl+A',
+					action: () => { if (!selectFieldText()) document.execCommand('selectAll'); }
+				}));
+			}
 			else if (it.kind === 'predefined') items.push(await PredefinedMenuItem.new({ item: it.item === 'About' ? { About: null } : it.item }));
 			else {
 				const b = it.binding;

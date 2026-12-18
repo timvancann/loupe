@@ -67,6 +67,13 @@
 	// Hand-offs ("Query failing rows", "Open in SQL") open this page with ?sql=: put it in the
 	// draft once, then drop it from the URL so a reload doesn't overwrite the edits.
 	$effect(() => {
+		const draft = s.pendingDraft;
+		if (draft) {
+			s.pendingDraft = null;
+			view = 'sql';
+			untrack(() => s.seed(draft.sql, draft.from, (e) => app.error(e)));
+			return;
+		}
 		const seed = page.url.searchParams.get('sql');
 		if (!seed) return;
 		const from = page.url.searchParams.get('from');

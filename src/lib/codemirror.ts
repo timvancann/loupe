@@ -44,8 +44,12 @@ const highlight = HighlightStyle.define([
 const base: Extension[] = [theme, syntaxHighlighting(highlight), sql({ dialect: StandardSQL }), lineNumbers()];
 
 export function viewerExtensions(lang: 'sql' | 'yaml' = 'sql'): Extension[] {
-	const common = [theme, syntaxHighlighting(highlight), lineNumbers(), EditorState.readOnly.of(true), EditorView.editable.of(false)];
-	return lang === 'yaml' ? [...common, yaml()] : [...base, EditorState.readOnly.of(true), EditorView.editable.of(false)];
+	return [
+		...(lang === 'yaml' ? [theme, syntaxHighlighting(highlight), lineNumbers(), yaml()] : base),
+		EditorState.readOnly.of(true),
+		EditorView.editable.of(false),
+		EditorView.contentAttributes.of({ tabindex: '0', role: 'textbox', 'aria-readonly': 'true' })
+	];
 }
 
 /** ref('…') / source('…') completion, plus bare model names that expand to {{ ref('name') }}. */

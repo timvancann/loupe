@@ -7,13 +7,12 @@
 </script>
 
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { api, SHOW_CANCELLED, type NodeDetail } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { previewContext, previewMatches } from '#lib/preview.ts';
 	import { formatDuration } from '#lib/format.ts';
-	import { sqlHref } from '#lib/paths.ts';
-	import { selectAllFrom } from '#lib/sqlComplete.ts';
+	import { openSql } from '#lib/openSql.ts';
+	import { sqlDraft } from '#lib/sqlDraft.ts';
 	import { rowCount, toCsv } from '#lib/table.ts';
 	import ResultTable from '#lib/components/common/ResultTable.svelte';
 	import CodeView from '#lib/components/common/CodeView.svelte';
@@ -61,12 +60,6 @@
 		}
 	}
 
-	function openInSql() {
-		// the query runs with the limit chosen here
-		app.sqlSession(pid).limit = limit;
-		goto(sqlHref(pid, selectAllFrom(node), node.name));
-	}
-
 	async function copyCsv() {
 		if (!result) return;
 		try {
@@ -95,7 +88,7 @@
 		{#if result}<span class="muted num">elapsed {formatDuration(result.elapsedMs / 1000)}, {rowCount(result)}</span>{/if}
 		<span class="end">
 			{#if result}<button onclick={copyCsv} disabled={!result.rows.length}>Copy as CSV</button>{/if}
-			<button onclick={openInSql} title={selectAllFrom(node)}>Open in SQL</button>
+			<button onclick={() => openSql(pid, node, 'relation', limit)} title={sqlDraft(node, 'relation') ?? ''}>Select all in SQL</button>
 		</span>
 	</div>
 	{#if error}
@@ -116,7 +109,13 @@
 	{#if code}
 		<SplitPane key="data" initial={0.4}>
 			{#snippet top()}
-				<div class="label muted">{node.compiledCode ? 'Compiled SQL' : 'Source'}</div>
+				<div class="label muted">
+					{node.compiledCode ? 'Compiled SQL' : 'Source'}
+					{#if node.compiledCode}
+						{#if node.compiledStale} · stale{/if}
+						<button class="small ghost" onclick={() => openSql(pid, node, 'compiled', limit)}>Open in SQL</button>
+					{/if}
+				</div>
 				<div class="code"><CodeView {code} /></div>
 			{/snippet}
 			{#snippet bottom()}{@render results()}{/snippet}

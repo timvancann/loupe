@@ -4,9 +4,8 @@
 	import type { NodeDetail } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { formatAge } from '#lib/format.ts';
-	import { goto } from '$app/navigation';
-	import { sqlHref } from '#lib/paths.ts';
-	import { selectAllFrom } from '#lib/sqlComplete.ts';
+	import { openSql } from '#lib/openSql.ts';
+	import { sqlDraft } from '#lib/sqlDraft.ts';
 	import CodeView from '#lib/components/common/CodeView.svelte';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 
@@ -31,7 +30,8 @@
 		{/if}
 		{#if app.projectId != null && ['model', 'seed', 'snapshot', 'source'].includes(node.resourceType)}
 			{@const pid = app.projectId}
-			<button class="sqlbtn" onclick={() => goto(sqlHref(pid, selectAllFrom(node), node.name))} title={selectAllFrom(node)}>Open in SQL</button>
+			{@const kind = view === 'compiled' ? 'compiled' : 'relation'}
+			<button class="sqlbtn" disabled={!sqlDraft(node, kind)} onclick={() => openSql(pid, node, kind)}>Open in SQL</button>
 		{/if}
 	</div>
 	<div class="body">

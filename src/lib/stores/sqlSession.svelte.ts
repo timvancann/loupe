@@ -4,6 +4,7 @@
 import { api, SHOW_CANCELLED, type QueryResult } from '#lib/api.ts';
 
 export class SqlSession {
+	pendingDraft = $state.raw<{ sql: string; from: string } | null>(null);
 	draft = $state('');
 	limit = $state(100);
 	/** the last finished query's rows; kept (dimmed) while a new query runs */
