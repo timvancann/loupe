@@ -69,7 +69,9 @@ jobs:
           trap 'hdiutil detach "$volume"' EXIT
           ditto "$volume/loupe.app" "$RUNNER_TEMP/loupe.app"
           app="$RUNNER_TEMP/loupe.app/Contents/MacOS/loupe"
-          lipo -verify_arch arm64 x86_64 "$app"
+          archs=$(lipo -archs "$app")
+          grep -w arm64 <<< "$archs"
+          grep -w x86_64 <<< "$archs"
           "$app" &
           pid=$!
           sleep 10
