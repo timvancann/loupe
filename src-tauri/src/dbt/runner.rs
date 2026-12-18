@@ -33,7 +33,7 @@ pub fn parse_user_command(cmd: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-/// How a run decides on defer (ruling 6). Resolved in `Core::start_run_with`.
+/// How a run decides on defer (ruling 6). Resolved in `Core::start_run_kind`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeferMode {
     /// The project's command-bar toggle, as for every typed command.

@@ -24,6 +24,7 @@ const root = (name: string, change: ChangeNode['change']): ChangeNode => ({
 	change,
 	path: null,
 	renamedFrom: null,
+	columnChanges: [],
 	latestStatus: null,
 	tests: { total: 0, failing: 0, run: 0 }
 });

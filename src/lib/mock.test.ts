@@ -1,8 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeSet, ImpactFlag, NodeDetail, ProjectDetail, ProjectHome, RunDetail, RunSummary } from './api';
+import type { QueryContext, QueryDraft, AgentReport, ChangeSet, ImpactFlag, NodeDetail, ProjectDetail, ProjectHome, RunDetail, RunSummary } from './api';
 import { mockCall, mockDefaultChangeSet } from './mock';
 
 describe('mock contract (plan Task 2)', () => {
+	it('previews metadata and drafts SQL without running a query', async () => {
+		const args = { projectId: 1, question: 'Count orders by status' };
+		expect(await mockCall('agent_clients', {})).toEqual(['codex', 'claude']);
+		const context = await mockCall<QueryContext>('query_context', args);
+		expect(context.assets.join('')).not.toContain('description');
+		const history = await mockCall('query_history', args);
+		const draft = await mockCall<QueryDraft>('draft_query', { projectId: 1, options: { context, ...args } });
+		expect(draft.sql).toContain("ref('stg_orders')");
+		expect(await mockCall('query_history', args)).toEqual(history);
+	});
+	it('drafts a metadata check for a yes/no question and a loop for repeated counts', async () => {
+		const draft = (question: string) => mockCall<QueryDraft>('draft_query', { projectId: 1, options: { question } });
+		const check = await draft('do all sources have an application_component_id?');
+		expect(check.sql).toContain('information_schema.columns');
+		expect(check.sql).toContain('application_component_id');
+		expect((await draft('Count rows across all sources')).sql).toContain('{% for tbl in tables %}');
+	});
+	it('summarizes a saved run in the embedded demo', async () => {
+		const [run] = await mockCall<RunSummary[]>('list_runs', { projectId: 1 });
+		const report = await mockCall<AgentReport>('summarize_run', { projectId: 1, runId: run.id });
+		expect(report.summary).toContain('#' + run.id);
+		expect(report.evidence).toBeTruthy();
+		expect(report.nextStep).toBeTruthy();
+	});
 	it('isolates the project missing dbt from the working project', async () => {
 		const args = { projectId: 2 };
 		const detail = await mockCall<ProjectDetail>('get_project', args);
@@ -82,4 +106,14 @@ describe('mock contract (plan Task 2)', () => {
 		const history = await mockCall<{ runId: number; status: string }[]>('node_history', { projectId: 1, uniqueId: 'model.jaffle.fct_orders' });
 		expect(history[0]).toMatchObject({ runId: node.latest!.runId, status: node.latest!.status });
 	});
+});
+
+it('only sends build SQL when comparing one model', async () => {
+	const uniqueId = 'model.jaffle.stg_orders';
+	const overview = await mockCall<Record<string, import('./api').BuildStatus>>('build_status', { projectId: 1 });
+	expect(overview[uniqueId]).toMatchObject({ state: 'modified', before: null });
+	expect(overview['model.jaffle.fct_orders'].state).toBe('upstream');
+	const detail = await mockCall<typeof overview>('build_status', { projectId: 1, uniqueId });
+	expect(detail[uniqueId].before).toContain('as buyer_id');
+	expect(detail[uniqueId].after).toContain('as customer_id');
 });

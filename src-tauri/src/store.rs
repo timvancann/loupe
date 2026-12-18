@@ -248,6 +248,14 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN invocation_failed INTEGER;
     DELETE FROM location_files WHERE path LIKE '%.parquet';
     "#,
+    // 10: keep the latest successful definition beyond run snapshot pruning.
+    r#"
+    CREATE TABLE built_nodes (
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        target TEXT NOT NULL, unique_id TEXT NOT NULL, run_id INTEGER NOT NULL,
+        definition TEXT NOT NULL, PRIMARY KEY(project_id, target, unique_id)
+    );
+    "#,
 ];
 
 /// Freshness checks kept per source table and source.
@@ -489,6 +497,7 @@ fn run_summary(r: &rusqlite::Row) -> rusqlite::Result<RunSummary> {
     let imported = source != LOCAL;
     Ok(RunSummary {
         id: r.get(0)?,
+        change_build: None,
         project_id: r.get(1)?,
         command: r.get(2)?,
         target: r.get(3)?,
@@ -1961,6 +1970,7 @@ mod tests {
         migrate(&c).unwrap();
         assert_eq!(version(&c), MIGRATIONS.len() as i64);
         assert_eq!(my_dev_snapshot(&c, 1).unwrap().unwrap().run_id, 7);
+        assert_eq!(c.query_row("SELECT count(*) FROM built_nodes", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
 
         // successful local results of building verbs only, newest first, with their run's
         // command, target and start: the newer compile can't push the build out of the limit

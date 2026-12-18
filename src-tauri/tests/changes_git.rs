@@ -415,3 +415,122 @@ async fn branch_in_a_subfolder_with_a_package_lock_difference() {
     assert!(key.join("dbt_packages/helper").exists());
     assert!(!key.join("dbt_packages/helper2").exists());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn outstanding_build_verifies_only_the_current_definition() {
+    let Some(dbt) = dbt_bin() else { return };
+    let t = tempfile::tempdir().unwrap();
+    let repo = t.path().join("fixture");
+    fixture_at(&repo, &dbt);
+    fs::create_dir_all(repo.join("macros")).unwrap();
+    fs::write(
+        repo.join("macros/label.sql"),
+        "{% macro label(x) %}{{ dbt.cast(x, dbt.type_string()) }}{% endmacro %}",
+    )
+    .unwrap();
+    let (core, sink) = canonical_core();
+    let id = core
+        .add_folder(t.path().display().to_string())
+        .await
+        .unwrap()[0]
+        .id;
+    run_ok(&core, &sink, id, "parse").await;
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    let path = repo.join("models/staging/stg_payments.sql");
+    let sql = fs::read_to_string(&path)
+        .unwrap()
+        .replace("id as payment_id", "{{ label('id') }} as payment_id");
+    fs::write(&path, format!("{sql} where amount > 0\n")).unwrap();
+    core.set_change_base(id, ChangeBaseKind::Uncommitted)
+        .await
+        .unwrap();
+    let initial = changes_settled(&sink).await.set.unwrap();
+    assert_eq!(
+        initial.plan.command.as_deref(),
+        Some("build -s stg_payments")
+    );
+    let run = core
+        .build_changes(id, BuildWhich::Outstanding, Some(false))
+        .await
+        .unwrap();
+    let fin = wait_finished(&sink, run, Duration::from_secs(120)).await;
+    assert_eq!(fin.summary.status, "success");
+    for expected in ["verified", "stale"] {
+        if expected == "stale" {
+            fs::write(&path, format!("{sql} where amount > 1\n")).unwrap();
+        }
+        // No watcher or manual parse: compare edits made with the app closed.
+        let builds = core.build_status(id, None).await.unwrap();
+        let (uid, status) = builds
+            .iter()
+            .find(|(uid, _)| uid.ends_with(".stg_payments"))
+            .unwrap();
+        assert_eq!(
+            status.state,
+            if expected == "verified" {
+                "current"
+            } else {
+                "modified"
+            }
+        );
+        let compare = core.build_status(id, Some(uid.clone())).await.unwrap();
+        assert!(compare[uid].before.as_ref().unwrap().contains("amount > 0"));
+        sink.changes.lock().unwrap().clear();
+        core.get_changes(id, true).await.unwrap();
+        let set = changes_settled(&sink).await.set.unwrap();
+        assert_eq!(set.plan.checks[0].state, expected, "{:?}", set.plan);
+        assert_eq!(set.plan.command.is_none(), expected == "verified");
+        if expected == "stale" {
+            assert_eq!(set.plan.checks[0].causes, vec![uid.clone()]);
+            let diff = core.build_diff(id, run, uid.clone()).await.unwrap();
+            assert!(diff[0].before.contains("amount > 0"));
+            assert!(diff[0].after.contains("amount > 1"));
+        }
+    }
+    // Even after the full snapshot has been pruned, the comparison survives.
+    let runs = core
+        .cache_dir()
+        .join("projects")
+        .join(id.to_string())
+        .join("runs");
+    fs::remove_dir_all(runs.join(run.to_string())).unwrap();
+    let statuses = core.build_status(id, None).await.unwrap();
+    assert!(statuses
+        .values()
+        .any(|b| b.run_id == Some(run) && b.state == "modified"));
+}
+
+#[tokio::test]
+#[ignore = "requires LOUPE_TEST_DBT"]
+async fn yaml_only_test_edit_maps_to_its_owner() {
+    let Some(dbt) = dbt_bin() else { return };
+    let t = tempfile::tempdir().unwrap();
+    let repo = t.path().join("fixture");
+    fixture_at(&repo, &dbt);
+    let (core, sink) = canonical_core();
+    let id = core
+        .add_folder(t.path().display().to_string())
+        .await
+        .unwrap()[0]
+        .id;
+    run_ok(&core, &sink, id, "parse").await;
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    let path = repo.join("models/staging/schema.yml");
+    let yaml = fs::read_to_string(&path)
+        .unwrap()
+        .replace("[unique]", "[unique, not_null]");
+    fs::write(path, yaml).unwrap();
+    core.set_change_base(id, ChangeBaseKind::Uncommitted)
+        .await
+        .unwrap();
+    let set = changes_settled(&sink).await.set.unwrap();
+    assert_eq!(roots(&set).len(), 1, "{:?}", roots(&set));
+    assert_eq!(set.roots[0].name, "stg_payments");
+    assert_eq!(set.roots[0].yaml_paths, ["models/staging/schema.yml"]);
+    assert_eq!(set.plan.command.as_deref(), Some("build -s stg_payments"));
+}

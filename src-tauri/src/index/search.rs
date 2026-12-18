@@ -467,6 +467,7 @@ mod tests {
         use crate::types::RunSummary;
         let run = |id: i64, command: &str| RunSummary {
             id,
+            change_build: None,
             project_id: 1,
             command: command.into(),
             target: None,

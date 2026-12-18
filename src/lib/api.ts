@@ -8,6 +8,32 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 export type ProjectId = number;
 export type RunId = number;
 export type CodingAgent = 'codex' | 'claude';
+export interface QueryContext {
+	adapter: string;
+	total: number;
+	assets: string[];
+}
+
+export interface QueryRequest {
+	question: string;
+	agent: CodingAgent;
+	model: string;
+	descriptions: boolean;
+	request: string;
+	context: QueryContext;
+}
+
+export interface QueryDraft {
+	title: string;
+	sql: string;
+	assumptions: string;
+}
+
+export interface AgentReport {
+	summary: string;
+	evidence: string;
+	nextStep: string;
+}
 export interface Investigation {
 	clients: CodingAgent[];
 	project: string;
@@ -245,7 +271,18 @@ export interface NodeRef {
 	status: Status | null;
 }
 
+export interface YamlRule {
+	kind: string;
+	columns: string[];
+	detail: string | null;
+	target: string | null;
+	targetId: string | null;
+	fields: string[];
+	testId: string | null;
+}
+
 export interface NodeDetail {
+	rules: YamlRule[];
 	uniqueId: string;
 	name: string;
 	resourceType: string;
@@ -352,7 +389,17 @@ export interface ColumnEdge {
 	evolution: string;
 }
 
+export interface ColumnConsumer {
+	node: string;
+	column: string;
+	tests: string[];
+	/** Model-level dependencies only. */
+	exposures: string[];
+}
+
 export interface ColumnLineage {
+	/** Starting column followed by downstream columns in breadth-first order. */
+	consumers: ColumnConsumer[];
 	available: boolean;
 	reason: string | null;
 	edges: ColumnEdge[];
@@ -363,6 +410,7 @@ export interface ColumnLineage {
 }
 
 export interface RunSummary {
+	changeBuild?: BuildWhich;
 	id: RunId;
 	projectId: ProjectId;
 	command: string;
@@ -620,7 +668,7 @@ export interface CompletionNode {
 /** What the Changes page compares with. Default 'branch'. 'myDev' is the manifest of your last
  * successful local build or run in loupe (spec D9). */
 export type ChangeBaseKind = 'uncommitted' | 'branch' | 'production' | 'myDev';
-export type BuildWhich = 'changed' | 'impacted';
+export type BuildWhich = 'changed' | 'impacted' | 'outstanding';
 export type ChangesPhase = 'idle' | 'waiting' | 'computing' | 'ready' | 'error';
 /** Why computing failed (ruling 17); each kind has its own empty state. */
 /** 'noMyDevSnapshot' is an empty state, not a failure: no successful build in loupe yet. */
@@ -651,7 +699,22 @@ export interface ChangesState {
 	set: ChangeSet | null;
 }
 
+export interface BuildEstimate {
+	parallel: number;
+	serial: number;
+	timed: number;
+	total: number;
+}
+
+export interface BuildCheck {
+	causes: string[];
+	uniqueId: string;
+	state: 'verified' | 'untested' | 'failed' | 'stale' | 'unavailable' | 'unknown' | 'indirect' | 'incomplete';
+	runId: RunId | null;
+}
+
 export interface ChangeSet {
+	plan: Record<BuildWhich, BuildEstimate> & { checks: BuildCheck[]; command: string | null };
 	base: ChangeBase;
 	/** Added, modified and renamed first, then deleted and disabled. */
 	roots: ChangeNode[];
@@ -692,7 +755,26 @@ export interface ChangeBase {
 	snapshotRunCommand: string | null;
 }
 
+export interface BuildStatus {
+	state: 'current' | 'modified' | 'upstream' | 'never' | 'unavailable';
+	runId: number | null;
+	at: string | null;
+	failed: boolean;
+	before: string | null;
+	after: string | null;
+	columns: ColumnChange[];
+}
+
+export interface ColumnChange {
+	name: string;
+	kind: 'added' | 'removed' | 'retyped';
+	before: string | null;
+	after: string | null;
+}
+
 export interface ChangeNode {
+	yamlPaths?: string[];
+	columnChanges: ColumnChange[];
 	uniqueId: string;
 	name: string;
 	resourceType: string;
@@ -1048,6 +1130,10 @@ export const api = {
 		call<void>('set_target', { projectId, target }),
 	setDefer: (projectId: ProjectId, statePath: string | null, enabled: boolean) =>
 		call<void>('set_defer', { projectId, statePath, enabled }),
+	buildDiff: (projectId: ProjectId, runId: RunId, uniqueId: string) =>
+		call<{ field: string; before: string; after: string }[]>('build_diff', { projectId, runId, uniqueId }),
+	buildStatus: (projectId: ProjectId, uniqueId: string | null = null) =>
+		call<Record<string, BuildStatus>>('build_status', { projectId, uniqueId }),
 	resourceTree: (projectId: ProjectId) => call<TreeItem[]>('resource_tree', { projectId }),
 	search: (projectId: ProjectId, query: string) => call<SearchHit[]>('search', { projectId, query }),
 	getNode: (projectId: ProjectId, uniqueId: string) =>
@@ -1064,8 +1150,15 @@ export const api = {
 	cancelRun: (runId: RunId) => call<void>('cancel_run', { runId }),
 	activeRun: (projectId: ProjectId) => call<LiveRun | null>('active_run', { projectId }),
 	listRuns: (projectId: ProjectId) => call<RunSummary[]>('list_runs', { projectId }),
+	agentClients: () => call<CodingAgent[]>('agent_clients'),
+	queryContext: (projectId: ProjectId, question: string, descriptions: boolean) =>
+		call<QueryContext>('query_context', { projectId, question, descriptions }),
+	draftQuery: (projectId: ProjectId, options: QueryRequest) => call<QueryDraft>('draft_query', { projectId, options }),
 	investigation: (projectId: ProjectId, runId: RunId) =>
 		call<Investigation>('investigation', { projectId, runId }),
+	summarizeRun: (projectId: ProjectId, runId: RunId, agent: CodingAgent, request: string) =>
+		call<AgentReport>('summarize_run', { projectId, runId, agent, request }),
+	cancelSummary: (request: string) => call<void>('cancel_summary', { request }),
 	handoffRun: (projectId: ProjectId, runId: RunId, agent: CodingAgent) =>
 		call<void>('handoff_run', { projectId, runId, agent }),
 	getRun: (runId: RunId) => call<RunDetail>('get_run', { runId }),

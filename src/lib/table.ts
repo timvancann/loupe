@@ -105,3 +105,28 @@ export function toCsv(header: string[], rows: unknown[][]): string {
 	};
 	return [header, ...rows].map((r) => r.map(field).join(',')).join('\r\n');
 }
+
+export const MIN_COLUMN = 56;
+export const MAX_COLUMN = 4096;
+const AUTO_LIMIT = 360;
+
+// IBM Plex Mono at 12px advances 7.2px. Avoid a DOM or canvas measurement per cell.
+// Allow two positions for wide fallback glyphs. Long values hit the cap immediately.
+function textWidth(text: string): number {
+	if (text.length >= 100) return AUTO_LIMIT;
+	const wide = text.match(/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff01-\uff60]/g);
+	return Math.ceil((text.length + (wide?.length ?? 0)) * 7.2);
+}
+
+/** Fixed widths for the entire result, including cells outside the virtual window. */
+export function resultWidths(columns: string[], rows: unknown[][]): number[] {
+	// Include horizontal padding, sort arrow and space for the resize handle.
+	const widths = columns.map(c => Math.min(AUTO_LIMIT, Math.max(MIN_COLUMN, textWidth(c) + 36)));
+	for (const row of rows) {
+		for (let i = 0; i < widths.length; i++) {
+			if (widths[i] === AUTO_LIMIT) continue;
+			widths[i] = Math.min(AUTO_LIMIT, Math.max(widths[i], textWidth(cellText(row[i])) + 18));
+		}
+	}
+	return widths;
+}

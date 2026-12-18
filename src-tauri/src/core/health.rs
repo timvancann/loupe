@@ -86,7 +86,7 @@ impl Core {
         };
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let display = args.join(" ");
-        self.start_run_kind(id, args, display, DeferMode::Auto, Some(kind))
+        self.start_run_kind(id, args, display, DeferMode::Auto, Some(kind), None)
             .await
             .map(Some)
     }

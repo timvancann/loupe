@@ -26,6 +26,7 @@
 	import { nodeMenu } from '#lib/contextMenu.svelte.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import TypeGlyph from '#lib/components/common/TypeGlyph.svelte';
+	import ColumnImpact from './ColumnImpact.svelte';
 	import ChangeBadge from '#lib/components/ChangeBadge.svelte';
 
 	let { set, pid, base, chip, openDepths, filesOpen = $bindable(false), dim = false, diffPath = null, compare = null, ontoggle, onfile }: {
@@ -70,23 +71,39 @@
 					{#if r.label === 'Downstream'}
 						<div class="row impact head"><span>{r.label}</span><span>Materialization</span><span>Status</span><span>Tests</span><span>Via</span><span></span></div>
 					{:else}
-						<div class="row head"><span>{r.label}</span></div>
+						<div class="row head changed">
+							<span>{r.label}</span>
+							{#key set}<ColumnImpact roots={set.roots} {pid} {compare} />{/key}
+						</div>
 					{/if}
 				{:else if r.kind === 'root'}
 					{@const n = r.node}
 					{@const gone = n.change === 'deleted' || n.change === 'disabled'}
 					{@const pathText = n.renamedFrom ? `${n.renamedFrom} → ${n.path ?? ''}` : (n.path ?? '')}
+					{@const yaml = (n.yamlPaths ?? []).filter(p => p !== n.path)}
+					{@const sqlDiff = n.path && diffable.has(n.path)}
+					{@const showPath = sqlDiff || n.renamedFrom || !yaml.length || base === 'production' || base === 'myDev'}
 					<div class="row root" class:cmp={!!compare} use:nodeMenu={gone ? null : n}>
 						<ChangeBadge change={n.change} {base} />
 						<span class="name ellipsis">
 							<TypeGlyph type={n.resourceType} live={app.liveStatus(n.uniqueId)} />
 							{#if gone}<span class="gone">{n.name}</span>{:else}<a href={nodeHref(pid, n.uniqueId)}>{n.name}</a>{/if}
 						</span>
-						{#if n.path && diffable.has(n.path)}
-							<button class="path mono ellipsis" class:sel={diffPath === n.path} title="Show the diff of {n.path}" onclick={() => onfile(n.path!)}>{pathText}</button>
-						{:else}
-							<span class="mono muted ellipsis" title={n.renamedFrom ? `${n.renamedFrom} to ${n.path}` : (n.path ?? '')}>{pathText}</span>
-						{/if}
+						<span class="paths">
+							{#if sqlDiff}
+								<button class="path mono ellipsis" class:sel={diffPath === n.path} title="Show the diff of {n.path}" onclick={() => onfile(n.path!)}>{pathText}</button>
+							{:else if showPath}
+								<span class="mono muted ellipsis" title={n.renamedFrom ? `${n.renamedFrom} to ${n.path}` : (n.path ?? '')}>{pathText}</span>
+							{/if}
+							{#each yaml as path, i}
+								{@const label = showPath ? (yaml.length > 1 ? `YAML ${i + 1}` : 'YAML') : path}
+								{#if diffable.has(path)}
+									<button class="path mono ellipsis" class:sel={diffPath === path} title="Show the diff of {path}" onclick={() => onfile(path)}>{label}</button>
+								{:else}
+									<span class="mono muted ellipsis" title={path}>{label}</span>
+								{/if}
+							{/each}
+						</span>
 						<span class="st">
 							{#if n.change === 'deleted'}<span class="muted">deleted</span>
 							{:else if n.change === 'disabled'}<span class="muted">disabled</span>
@@ -254,6 +271,7 @@
 		font-size: var(--fs-12);
 		padding-top: 6px;
 	}
+	.changed { display: flex; padding-top: 0; }
 	.root {
 		grid-template-columns: 22px minmax(140px, 2fr) minmax(120px, 2fr) 110px 110px;
 	}
@@ -381,6 +399,8 @@
 	.letter {
 		text-align: center;
 	}
+	.paths { display: flex; min-width: 0; gap: 8px; }
+	.paths > :last-child:not(:first-child) { flex-shrink: 0; max-width: 50%; }
 	.path {
 		justify-self: start;
 		max-width: 100%;

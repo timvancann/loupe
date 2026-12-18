@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, type NodeResult, type RunDetail, type RunSummary } from '#lib/api.ts';
+	import { runMenu } from '#lib/contextMenu.svelte.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { runCrumbs } from '#lib/stores/crumbs.ts';
 	import { formatDuration, formatTime, secondsBetween } from '#lib/format.ts';
@@ -16,6 +17,7 @@
 	import type { ResultsFilter } from '#lib/components/runs/ResultsTable.svelte';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
 	import TypeGlyph from '#lib/components/common/TypeGlyph.svelte';
+	import FailureTrace from '#lib/components/runs/FailureTrace.svelte';
 	import Investigate from '#lib/components/runs/Investigate.svelte';
 	import Timeline from '#lib/components/runs/Timeline.svelte';
 	import ResultsTable from '#lib/components/runs/ResultsTable.svelte';
@@ -29,7 +31,7 @@
 	let previous = $state.raw<NodeResult[]>([]);
 	let error = $state<string | null>(null);
 
-	const live = $derived(app.liveRun && app.liveRun.runId === runId ? app.liveRun : null);
+	const live = $derived(app.active[pid]?.[runId] ?? null);
 
 	$effect(() => {
 		void app.version;
@@ -68,7 +70,7 @@
 		}
 		const id = runId;
 		const withLog = logOpen;
-		const still = () => id === runId && app.liveRun?.runId === id && !app.liveRun.finished;
+		const still = () => id === runId && !!app.active[pid]?.[id];
 		const refresh = async () => {
 			try {
 				if (withLog) {
@@ -174,7 +176,7 @@
 	<Skeleton rows={10} label="Loading run" />
 {:else}
 	<div class="page">
-		<header>
+		<header use:runMenu={s}>
 			<h1 class="mono ellipsis">{s.command}</h1>
 			<span class="st"><StatusGlyph status={s.status} /> {s.status}</span>
 			<span class="num">{formatDuration(secondsBetween(s.startedAt, s.finishedAt, app.now))}</span>
@@ -207,7 +209,12 @@
 		</div>
 		{#if failures.length}
 			<section class="failures" aria-label="Failures">
-				<h2>Failures <span class="muted num">{failures.length}</span></h2>
+				<div class="failure-heading">
+					<h2>Failures <span class="muted num">{failures.length}</span></h2>
+					{#if run && run.summary.id === runId && s.projectId === pid && !['running', 'queued'].includes(s.status)}
+						{#key runId}<FailureTrace run={run.summary} {failures} />{/key}
+					{/if}
+				</div>
 				<div class="flist">
 					{#each failures as f (f.result.uniqueId)}
 						{@const r = f.result}
@@ -219,7 +226,7 @@
 								<a class="fname mono ellipsis" href={runResultHref(pid, runId, r.uniqueId)}>{r.name}</a>
 								<span class="muted">{r.status}</span>
 								{#if f.skipped.length}
-									<button class="ghost skipped num" onclick={showSkipped} title="Skipped because of {r.name}: {f.skipped.map((x) => x.name).join(', ')}"
+									<button class="ghost skipped num" onclick={showSkipped} title="Skipped downstream of {r.name}: {f.skipped.map((x) => x.name).join(', ')}"
 										>skipped {f.skipped.length} downstream</button
 									>
 								{/if}
@@ -356,6 +363,11 @@
 	.failures {
 		padding: 4px 16px 8px;
 		border-bottom: 1px solid var(--border);
+	}
+	.failure-heading {
+		display: flex;
+		align-items: center;
+		gap: 8px;
 	}
 	.failures h2 {
 		margin-bottom: 4px;

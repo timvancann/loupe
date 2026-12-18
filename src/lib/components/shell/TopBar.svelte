@@ -7,6 +7,7 @@
 	import { keysText } from '#lib/keys.ts';
 	import { changesHref, healthHref, homeHref, lineageHref, runsHref, sqlHref } from '#lib/paths.ts';
 	import NavIcon from './NavIcon.svelte';
+	import { runAction } from '#lib/actions.ts';
 	import logo from '#lib/assets/favicon.svg';
 	import ProjectSwitcher from './ProjectSwitcher.svelte';
 	import RunPill from './RunPill.svelte';
@@ -132,6 +133,13 @@
 		</button>
 		<RunPill />
 	{/if}
+	<button class="ghost settings" aria-label="Settings" title="Settings ({keysOf('settings')})" onclick={() => runAction({ type: 'settings' })}>
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+			<path d="M10 2h4l.7 2.7 2 .9 2.5-1.3 2.5 3.5-2 2 .3 2.2 2 1.8-1.6 4-2.9-.3-1.7 1.4-.2 2.7H9l-.6-2.8-2-1.2-2.7.5L2 14l2-2-.1-2.1-1.7-2L5 4.4l2.4 1.1 2-.9Z"/>
+			<circle cx="12" cy="12" r="3.5"/>
+		</svg>
+		<span>Settings</span>
+	</button>
 </header>
 
 <style>
@@ -255,6 +263,8 @@
 		display: grid;
 		place-items: center;
 	}
+	.settings { display: inline-flex; gap: 5px; align-items: center; flex: none; }
+	@media (max-width: 1040px) { .settings span { display: none; } }
 	.hist svg {
 		fill: none;
 		stroke: var(--muted);

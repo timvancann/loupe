@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { api, type ProjectHome } from '#lib/api.ts';
+	import { runMenu } from '#lib/contextMenu.svelte.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { changesHref, nodeHref, runHref, runResultHref, runsHref } from '#lib/paths.ts';
 	import { changes } from '#lib/stores/changes.svelte.ts';
@@ -13,6 +14,11 @@
 
 	const pid = $derived(Number(page.params.id));
 	let home = $state.raw<ProjectHome | null>(null);
+	const recentRuns = $derived.by(() => {
+		const active = app.active[pid] ?? {};
+		const pending = Object.values(active).map(r => r.summary).reverse();
+		return [...pending, ...(home?.recentRuns ?? []).filter(r => !active[r.id])].slice(0, 8);
+	});
 
 	$effect(() => {
 		void app.version;
@@ -255,8 +261,8 @@
 			</div>
 			{#if home}
 				<div class="list">
-					{#each home.recentRuns.slice(0, 8) as r (r.id)}
-						<a class="row" href={runHref(pid, r.id)}>
+					{#each recentRuns as r (r.id)}
+						<a class="row" use:runMenu={r} href={runHref(pid, r.id)}>
 							<StatusGlyph status={r.status} />
 							<span class="mono name ellipsis">{r.command}</span>
 							{#if r.source !== 'local'}<span class="chip prod">{r.source}</span>{/if}

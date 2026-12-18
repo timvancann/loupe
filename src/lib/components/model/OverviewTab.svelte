@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RuleTarget from './RuleTarget.svelte';
 	import { api, type NodeDetail, type NodeHistoryEntry } from '#lib/api.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { runResultHref, sqlHref } from '#lib/paths.ts';
@@ -76,6 +77,19 @@
 	<div>
 		<h2>Description</h2>
 		<p class:muted={!node.description}>{node.description || 'No description.'}</p>
+		{#if node.rules.length}
+			<details class="rules">
+				<summary>Constraints and relationships · {node.rules.length}</summary>
+				{#each node.rules as rule}
+					<div>
+						<span class="chip">{rule.testId ? 'Relationship test' : rule.kind.replaceAll('_', ' ')}</span>
+						<span class="mono">{rule.columns.join(', ')}</span>
+						{#if rule.detail}<span class="mono muted">{rule.detail}</span>{/if}
+						<RuleTarget {rule} {pid} />
+					</div>
+				{/each}
+			</details>
+		{/if}
 		{#if node.config.length}
 			<h2>Configuration</h2>
 			<div class="configbox"><KeyValues entries={node.config} /></div>
@@ -206,6 +220,9 @@
 </div>
 
 <style>
+	.rules { margin: 12px 0; overflow-wrap: anywhere; }
+	.rules summary { cursor: pointer; font-weight: 600; }
+	.rules div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 6px; }
 	.scroll {
 		overflow-y: auto;
 		flex: 1;

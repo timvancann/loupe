@@ -20,7 +20,7 @@ export interface SubmenuSpec {
 	items: MenuItemSpec[];
 }
 
-const MENUS = ['File', 'View', 'Go', 'Run', 'Help'] as const;
+const MENUS = ['loupe', 'File', 'View', 'Go', 'Run', 'Help'] as const;
 
 /** The menu bar: the app menu, then File, Edit, View, Go, Run, Window, Help. */
 export function menuSpec(bindings: readonly Binding[] = BINDINGS): SubmenuSpec[] {
@@ -30,7 +30,7 @@ export function menuSpec(bindings: readonly Binding[] = BINDINGS): SubmenuSpec[]
 	const sep: MenuItemSpec = { kind: 'separator' };
 	return [
 		// the first submenu is always the app menu on macOS, whatever its text
-		{ text: 'loupe', items: [...pre('About'), sep, ...pre('Hide', 'HideOthers', 'ShowAll'), sep, ...pre('Quit')] },
+		{ text: 'loupe', items: [...pre('About'), sep, ...of('loupe'), sep, ...pre('Hide', 'HideOthers', 'ShowAll'), sep, ...pre('Quit')] },
 		{ text: 'File', items: [...of('File'), sep, ...pre('CloseWindow')] },
 		// without an Edit menu, Cmd C and Cmd V stop working in text fields on macOS
 		{ text: 'Edit', items: [...pre('Undo', 'Redo'), sep, ...pre('Cut', 'Copy', 'Paste', 'SelectAll')] },

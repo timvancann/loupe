@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inRange, isNumericColumn, nextSort, pick, rangeOf, rowCount, sortedOrder, toCsv, toTsv } from './table';
+import { MIN_COLUMN, resultWidths, inRange, isNumericColumn, nextSort, pick, rangeOf, rowCount, sortedOrder, toCsv, toTsv } from './table';
 
 describe('rowCount', () => {
 	it('says when the rows filled the limit', () => {
@@ -68,5 +68,21 @@ describe('copying', () => {
 			[2, 'line\nbreak', 3.5]
 		]);
 		expect(csv).toBe('id,comment,amount\r\n1,"gift, ""rush""",\r\n2,"line\nbreak",3.5');
+	});
+});
+
+describe('result column sizing', () => {
+	it('includes offscreen values and keeps widths independent of row order', () => {
+		const rows = Array.from({ length: 200 }, (_, i) => [i === 199 ? 'a much longer value' : 'x', i]);
+		const widths = resultWidths(['a', 'b'], rows);
+		expect(widths[0]).toBeGreaterThan(resultWidths(['a'], rows.slice(0, 25))[0]);
+		expect(resultWidths(['a', 'b'], rows.reverse())).toEqual(widths);
+		expect(widths[1]).toBe(MIN_COLUMN);
+	});
+	it('allows for headers, JSON, wide text and a bounded initial size', () => {
+		expect(resultWidths(['a long header'], [])[0]).toBeGreaterThan(MIN_COLUMN);
+		expect(resultWidths(['x'], [[{ hello: 'world' }]])).toEqual(resultWidths(['x'], [['{"hello":"world"}']]));
+		expect(resultWidths(['x'], [['漢字漢字漢字']])[0]).toBeGreaterThan(resultWidths(['x'], [['abcdef']])[0]);
+		expect(resultWidths(['x'], [['x'.repeat(10000)]])).toEqual([360]);
 	});
 });

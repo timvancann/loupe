@@ -3,11 +3,42 @@
 
 use super::{Index, Ix};
 use crate::dbt::state::STOPPED;
-use crate::types::{ColumnEdge, ColumnLineage, GraphNode, Lineage, NodeResult, TestCounts};
+use crate::types::{
+    ColumnConsumer, ColumnEdge, ColumnLineage, GraphNode, Lineage, NodeResult, TestCounts,
+};
 use crate::util::parse_ts;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 impl Index {
+    fn column_consumer(&self, id: &str, column: &str) -> ColumnConsumer {
+        let mut out = ColumnConsumer {
+            node: id.into(),
+            column: column.into(),
+            tests: vec![],
+            exposures: vec![],
+        };
+        if let Some(ix) = self.ix(id) {
+            let model = self.node(ix);
+            for &i in &model.tests {
+                let t = self.node(i);
+                if t.test_attached == Some(ix)
+                    && t.test_column
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(column))
+                {
+                    out.tests.push(t.unique_id.clone());
+                }
+            }
+            for &i in &model.children {
+                let child = self.node(i);
+                if child.resource_type == "exposure" {
+                    out.exposures.push(child.unique_id.clone());
+                }
+            }
+        }
+        out
+    }
+
     /// Nodes that depend on this one, as unique ids.
     pub fn child_ids(&self, unique_id: &str) -> Vec<String> {
         self.get(unique_id)
@@ -182,6 +213,7 @@ impl Index {
                  in the project's environment, then use Refresh lineage."
             };
             return ColumnLineage {
+                consumers: vec![self.column_consumer(unique_id, column)],
                 available: false,
                 reason: Some(reason.into()),
                 edges: vec![],
@@ -204,12 +236,16 @@ impl Index {
         }
         let mut picked: Vec<usize> = Vec::new();
         let mut used: HashSet<usize> = HashSet::new();
+        let mut consumers = vec![];
         for upward in [true, false] {
             let mut queue = VecDeque::from([key(unique_id, column)]);
             let mut visited = HashSet::new();
             while let Some(k) = queue.pop_front() {
                 if !visited.insert(k.clone()) {
                     continue;
+                }
+                if !upward {
+                    consumers.push(self.column_consumer(&k.0, &k.1));
                 }
                 let map = if upward { &by_child } else { &by_parent };
                 for &i in map.get(&k).into_iter().flatten() {
@@ -226,6 +262,7 @@ impl Index {
             }
         }
         ColumnLineage {
+            consumers,
             available: true,
             reason: None,
             edges: picked
@@ -407,6 +444,35 @@ mod tests {
             ]
         );
         assert!(l.nodes.iter().all(|n| !n.has_hidden_parents));
+    }
+
+    #[test]
+    fn impact_follows_only_downstream_columns_and_matches_attached_tests() {
+        let mut ix = fixture_index();
+        let start = "model.loupe_fixture.stg_orders";
+        let end = "model.loupe_fixture.orders";
+        assert_eq!(
+            ix.column_lineage(start, "ORDER_ID", "oss").consumers[0]
+                .tests
+                .len(),
+            2
+        );
+        let edge = |a: &str, b: &str| ColumnEdge {
+            parent_node: a.into(),
+            child_node: b.into(),
+            parent_column: "order_id".into(),
+            child_column: "order_id".into(),
+            evolution: "rename".into(),
+        };
+        ix.column_lineage = vec![
+            edge("seed.p.source", start),
+            edge(start, end),
+            edge(start, end),
+        ];
+        let cl = ix.column_lineage(start, "ORDER_ID", "full");
+        assert_eq!(cl.consumers.len(), 2);
+        assert_eq!(cl.consumers[1].node, end);
+        assert_eq!(cl.consumers[1].tests.len(), 2);
     }
 
     #[test]

@@ -15,6 +15,9 @@
 	import { selectFieldText } from '#lib/selectText.ts';
 	import { runAction } from '#lib/actions.ts';
 	import { LAST_PAGE_KEY } from '#lib/paths.ts';
+	import { agents } from '#lib/stores/agents.svelte.ts';
+	import BuildComparison from '#lib/components/model/BuildComparison.svelte';
+	import Settings from '#lib/components/shell/Settings.svelte';
 	import TopBar from '#lib/components/shell/TopBar.svelte';
 	import SearchPalette from '#lib/components/shell/SearchPalette.svelte';
 	import ShortcutsSheet from '#lib/components/shell/ShortcutsSheet.svelte';
@@ -94,6 +97,10 @@
 {#if app.shortcutsOpen}
 	<ShortcutsSheet />
 {/if}
+{#if app.comparing && app.projectId != null}
+	<BuildComparison node={app.comparing} projectId={app.projectId} />
+{/if}
+{#if agents.settingsOpen}<Settings />{/if}
 <Toast />
 <ContextMenu />
 

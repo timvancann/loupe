@@ -147,6 +147,20 @@ async fn fixture_project_end_to_end() {
         .await
         .unwrap();
     assert_eq!(rows.rows, vec![vec![serde_json::json!(3)]]);
+    let loop_sql = r#"{% set models = ['orders', 'stg_payments'] %}
+        {% for model in models %}
+            select '{{ model }}' as model_name, count(*) as n from {{ ref(model) }}
+            {% if not loop.last %} union all {% endif %}
+        {% endfor %}"#;
+    let compiled = core.compile_sql(id, loop_sql.into()).await.unwrap();
+    assert!(compiled.to_lowercase().contains("union all"));
+    assert!(!compiled.contains("{%"));
+    let counts = core.run_sql(id, loop_sql.into(), 100).await.unwrap();
+    assert_eq!(counts.rows.len(), 2);
+    assert!(counts
+        .rows
+        .iter()
+        .any(|row| row[0] == "orders" && row[1] == 3));
     let err = core
         .run_sql(id, "select nope from nowhere".into(), 10)
         .await

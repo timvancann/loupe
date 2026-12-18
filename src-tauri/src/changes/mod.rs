@@ -12,3 +12,4 @@ pub mod compute;
 
 /// The My dev base's manifest snapshot (spec D9).
 pub mod my_dev;
+pub mod plan;

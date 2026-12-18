@@ -42,7 +42,7 @@
 			<p>Rows with a NULL key can't be matched; they are counted apart and left out. If a key occurs more than once on either side, the key is not unique, so loupe shows only counts, nulls and distinct values.</p>
 			<p>A column that changes on every build, like <span class="mono">updated_at</span> or a load timestamp, makes every row "changed". Ignore it in the panel, then compare again.</p>
 			<h3>Left out</h3>
-			<p>Changed tests count on their model, never as roots: a changed test file of a changed model is listed with that model, and the Tests column shows how its data tests did in their latest local results. A node whose tests fail counts as failing. Unit tests, semantic models, metrics and functions are not compared in this version.</p>
+			<p>Changes to YAML declarations, including constraints and relationship tests, appear on the model that owns them. Open the YAML path or the YAML link beside the SQL file to review the Git diff. The Tests column shows the latest local results. A node whose tests fail counts as failing. Unit tests, semantic models, metrics and functions are not compared in this version.</p>
 			<h3>Defer</h3>
 			<p>With a production manifest set, builds can defer to it on every base. "With defer" next to the build buttons starts on when defer is on in the command bar, and you can change it per build. <span class="mono">DBT_DEFER</span> or <span class="mono">DBT_STATE</span> in the project's <span class="mono">.env</span> can still make dbt defer.</p>
 		</div>

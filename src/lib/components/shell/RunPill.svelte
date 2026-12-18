@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Top-bar run indicator: "build 37/212 1:42" while running, the result for 10 s after, then
 	// "last run 2m ago". Only the glyph and the error count carry colour.
+	import { runMenu } from '#lib/contextMenu.svelte.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { progress } from '#lib/runState.ts';
 	import { commandVerb } from '#lib/status.ts';
@@ -21,7 +22,7 @@
 
 {#if app.projectId != null && (showing || last)}
 	{@const run = showing?.summary ?? last!}
-	<div class="pill" class:live={showing && !showing.finished}>
+	<div class="pill" use:runMenu={run} class:live={showing && !showing.finished}>
 		<a href={runHref(app.projectId, run.id)} class="body">
 			<StatusGlyph status={glyph} />
 			{#if showing && prog}
@@ -38,7 +39,7 @@
 			{/if}
 		</a>
 		{#if showing && !showing.finished}
-			<button class="cancel" onclick={() => app.cancel()} title="Cancel run (Cmd+.)">Cancel</button>
+			<button class="cancel" disabled={app.cancelling[run.id]} onclick={() => app.cancel()} title="Cancel run (Cmd+.)">{app.cancelling[run.id] ? 'Cancelling…' : 'Cancel'}</button>
 		{/if}
 	</div>
 {/if}

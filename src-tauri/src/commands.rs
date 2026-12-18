@@ -160,6 +160,52 @@ pub async fn investigation(
 }
 
 #[tauri::command]
+pub async fn agent_clients(state: State<'_, AppState>) -> R<Vec<CodingAgent>> {
+    state.core.agent_clients().await
+}
+
+#[tauri::command]
+pub async fn query_context(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    question: String,
+    descriptions: bool,
+) -> R<QueryContext> {
+    state
+        .core
+        .query_context(project_id, question, descriptions)
+        .await
+}
+
+#[tauri::command]
+pub async fn draft_query(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    options: QueryRequest,
+) -> R<QueryDraft> {
+    state.core.draft_query(project_id, options).await
+}
+
+#[tauri::command]
+pub async fn summarize_run(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    run_id: RunId,
+    agent: CodingAgent,
+    request: String,
+) -> R<AgentReport> {
+    state
+        .core
+        .summarize_run(project_id, run_id, agent, request)
+        .await
+}
+
+#[tauri::command]
+pub fn cancel_summary(state: State<'_, AppState>, request: String) {
+    state.core.cancel_summary(&request);
+}
+
+#[tauri::command]
 pub async fn handoff_run(
     state: State<'_, AppState>,
     project_id: ProjectId,
@@ -529,4 +575,23 @@ pub async fn sync_locations(state: State<'_, AppState>, project_id: ProjectId) -
 #[tauri::command]
 pub async fn open_url(url: String) -> R<()> {
     crate::util::open_url(&url)
+}
+
+#[tauri::command]
+pub async fn build_status(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    unique_id: Option<String>,
+) -> R<std::collections::HashMap<String, BuildStatus>> {
+    state.core.build_status(project_id, unique_id).await
+}
+
+#[tauri::command]
+pub async fn build_diff(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    run_id: RunId,
+    unique_id: String,
+) -> R<Vec<DefinitionDiff>> {
+    state.core.build_diff(project_id, run_id, unique_id).await
 }

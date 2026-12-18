@@ -29,6 +29,7 @@ use tokio::sync::Notify;
 
 // `impl Core` blocks for the newer pages, one file each (plan ruling 1). Child modules see this
 // file's private fields and helpers.
+mod builds;
 mod changes;
 mod diff;
 mod env_vars;
@@ -37,6 +38,8 @@ mod insights;
 mod lineage;
 mod locations;
 pub mod agents;
+mod summary;
+mod query_agent;
 
 use changes::ChangesMem;
 
@@ -68,6 +71,7 @@ impl<T> LockExt<T> for Mutex<T> {
 }
 
 pub struct Core {
+    summary: Mutex<Option<summary::Request>>,
     pub store: Store,
     sink: Arc<dyn EventSink>,
     projects: Mutex<HashMap<ProjectId, Arc<ProjectRt>>>,
@@ -106,6 +110,7 @@ pub struct ProjectRt {
     /// One dbt process per project (D12). tokio's mutex is FIFO, which gives queued runs their order.
     dbt_lock: Arc<tokio::sync::Mutex<()>>,
     parse_dirty: AtomicBool,
+    comparison: Mutex<Option<builds::Parsed>>,
     parse_error: Mutex<Option<String>>,
     edits: Mutex<VecDeque<RecentEdit>>,
     latest: RwLock<Arc<HashMap<String, LatestStatus>>>,
@@ -124,6 +129,7 @@ pub struct ProjectRt {
     /// One change-set computation per project at a time (single flight). Separate from
     /// `dbt_lock`, which the computation takes for its dbt calls.
     changes_lock: tokio::sync::Mutex<()>,
+    changes_start: tokio::sync::Mutex<()>,
     /// One artifact-location scan per project at a time (ruling 11).
     scan_lock: tokio::sync::Mutex<()>,
 }
@@ -197,6 +203,7 @@ impl ProjectRt {
             load_lock: tokio::sync::Mutex::new(()),
             dbt_lock: Arc::new(tokio::sync::Mutex::new(())),
             parse_dirty: AtomicBool::new(false),
+            comparison: Mutex::new(None),
             parse_error: Mutex::new(None),
             edits: Mutex::new(VecDeque::new()),
             latest: RwLock::new(Arc::new(latest)),
@@ -208,6 +215,7 @@ impl ProjectRt {
             changes: Mutex::new(ChangesMem::default()),
             changes_gen: AtomicU64::new(0),
             changes_lock: tokio::sync::Mutex::new(()),
+            changes_start: tokio::sync::Mutex::new(()),
             scan_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -276,6 +284,7 @@ impl Core {
         watch: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
+            summary: Mutex::new(None),
             store,
             sink,
             projects: Mutex::new(HashMap::new()),
@@ -749,7 +758,12 @@ impl Core {
         let target = target.filter(|t| !t.trim().is_empty());
         self.store
             .call(move |c| store::set_target(c, id, target.as_deref()))
-            .await
+            .await?;
+        let rt = self.projects.l().get(&id).cloned();
+        if let Some(rt) = rt {
+            self.mark_changes_stale(&rt);
+        }
+        Ok(())
     }
 
     pub async fn set_defer(
@@ -982,6 +996,7 @@ impl Core {
             }
             edits.truncate(RECENT_EDITS);
             drop(edits);
+            rt.comparison.l().take();
             rt.parse_dirty.store(true, Ordering::SeqCst);
             self.clone().drain_parse(rt.clone());
         }
@@ -1045,6 +1060,7 @@ impl Core {
                     .trim()
                     .to_string());
             }
+            self.remember_parse(rt, &ctx).await;
             Ok(())
         }
         .await;
@@ -1323,6 +1339,7 @@ impl Core {
         };
 
         Ok(NodeDetail {
+            rules: ix.yaml_rules(n),
             unique_id: n.unique_id.clone(),
             name: n.name.clone(),
             resource_type: n.resource_type.clone(),
@@ -1606,25 +1623,11 @@ impl Core {
         user_args: Vec<String>,
         display: String,
     ) -> R<RunId> {
-        self.start_run_with(id, user_args, display, DeferMode::Auto)
+        self.start_run_kind(id, user_args, display, DeferMode::Auto, None, None)
             .await
     }
 
-    /// `start_run` with an explicit defer decision (ruling 6). `Auto` is the command-bar toggle;
-    /// the Changes builds pass `Off` (git base) or `On(folder)` (Production, toggle on).
-    async fn start_run_with(
-        self: &Arc<Self>,
-        id: ProjectId,
-        user_args: Vec<String>,
-        display: String,
-        defer: DeferMode,
-    ) -> R<RunId> {
-        self.start_run_kind(id, user_args, display, defer, None)
-            .await
-    }
-
-    /// `start_run_with` for a Health check: `finish` hands its output to the check's parser
-    /// (ruling 10).
+    /// Retain the origin for Health result parsing and live Changes build feedback.
     async fn start_run_kind(
         self: &Arc<Self>,
         id: ProjectId,
@@ -1632,6 +1635,7 @@ impl Core {
         display: String,
         defer: DeferMode,
         kind: Option<HealthCheckKind>,
+        change_build: Option<BuildWhich>,
     ) -> R<RunId> {
         let rt = self.rt(id).await?;
         let ctx = self.ctx(&rt).await?;
@@ -1670,6 +1674,7 @@ impl Core {
             })
             .await?;
         let summary = RunSummary {
+            change_build,
             id: run_id,
             project_id: id,
             command: display,
@@ -1937,16 +1942,33 @@ impl Core {
         // run_results.json is this run's own.
         if let (Some(t), true) = (target, rr.is_some()) {
             let cache = self.cache_dir.clone();
+            let evidence = rr
+                .as_ref()
+                .and_then(|r| r.metadata.invocation_id.clone())
+                .filter(|_| h.on_project_target && my_dev::counts(&h.args, h.kind.is_some()));
+            let built_target = h.live.l().summary.target.clone();
             let saved = blocking(move || {
-                run_state::save(&t, &run_state::state_dir(&cache, pid, run_id))?;
+                let dir = run_state::state_dir(&cache, pid, run_id);
+                run_state::save(&t, &dir)?;
+                if let Some(inv) = evidence {
+                    crate::changes::plan::record(&dir, &inv);
+                }
                 run_state::prune(&run_state::runs_dir(&cache, pid), run_state::KEEP)
             })
             .await;
+            if let Some(target) =
+                built_target.filter(|_| h.kind.is_none() && builds::eligible(&h.args))
+            {
+                if let Err(e) = self.remember_builds(pid, target, Some(run_id)).await {
+                    eprintln!("loupe: could not save built definitions: {e}");
+                }
+            }
             if let Ok(Err(e)) = saved {
                 eprintln!("loupe: could not keep the state of run {run_id}: {e}");
             }
         }
         rt.record_results(&results, run_id);
+        self.mark_changes_stale(rt);
         if let (Some(kind), false) = (h.kind, cancelled) {
             self.health_finished(rt, h, kind, exit).await;
         }

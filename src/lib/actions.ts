@@ -1,6 +1,7 @@
 // Runs a key-binding action (keys.ts) from wherever it came from: the keyboard, the search
 // palette, or the app menu. Page actions (tabs, model keys) go to the page's own handler.
 
+import { agents } from './stores/agents.svelte';
 import { goto } from '$app/navigation';
 import { api, type ChangeBaseKind } from './api.ts';
 import type { Action } from './keys.ts';
@@ -21,6 +22,10 @@ async function openChanges(kind: ChangeBaseKind) {
 
 export function runAction(a: Action) {
 	switch (a.type) {
+		case 'settings':
+			app.paletteOpen = app.switcherOpen = app.shortcutsOpen = false;
+			agents.settingsOpen = true;
+			break;
 		case 'search':
 			app.openPalette();
 			break;

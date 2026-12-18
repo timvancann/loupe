@@ -2,11 +2,13 @@
 	// The only editable text in loupe: SQL with ref()/source() completion. Cmd+Enter runs.
 	import { onMount } from 'svelte';
 	import type { RefName } from '#lib/api.ts';
-	import { EditorState, EditorView, editorExtensions } from '#lib/codemirror.ts';
+	import { Compartment } from '@codemirror/state';
+	import { EditorState, EditorView, dialectExtensions, editorExtensions } from '#lib/codemirror.ts';
 
-	let { value = $bindable(''), refs, onrun }: { value: string; refs: RefName[]; onrun: () => void } = $props();
+	let { adapter, value = $bindable(''), refs, onrun }: { adapter: string; value: string; refs: RefName[]; onrun: () => void } = $props();
 	let host: HTMLDivElement;
-	let view: EditorView | undefined;
+	let view: EditorView | undefined = $state.raw();
+	const dialect = new Compartment();
 
 	onMount(() => {
 		view = new EditorView({
@@ -14,7 +16,7 @@
 			state: EditorState.create({
 				doc: value,
 				extensions: editorExtensions({
-					refs: () => refs,
+					dialect: dialect.of([]),
 					onRun: () => onrun(),
 					onChange: (d) => (value = d),
 					placeholder: "select * from {{ ref('model_name') }}"
@@ -23,6 +25,12 @@
 		});
 		view.focus();
 		return () => view?.destroy();
+	});
+
+	// The target can arrive after the draft. Preserve focus and undo history.
+	$effect(() => {
+		const extensions = dialectExtensions(adapter, () => refs);
+		view?.dispatch({ effects: dialect.reconfigure(extensions) });
 	});
 
 	$effect(() => {

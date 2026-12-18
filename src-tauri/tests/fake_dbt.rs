@@ -742,10 +742,15 @@ async fn production_base_with_defer_builds_with_favor_state() {
     assert!(c.contains(&format!("--state {}", prod.display())));
     assert!(!dir.join("logs").exists(), "ls logs go to the cache");
 
-    let run = core
-        .build_changes(id, BuildWhich::Impacted, Some(true))
-        .await
-        .unwrap();
+    // Two simultaneous clicks must start only one Changes build.
+    let (a, b) = tokio::join!(
+        core.build_changes(id, BuildWhich::Impacted, Some(true)),
+        core.build_changes(id, BuildWhich::Impacted, Some(true))
+    );
+    let run = match (a, b) {
+        (Ok(run), Err(e)) | (Err(e), Ok(run)) if e.contains("already") => run,
+        other => panic!("expected exactly one Changes run: {other:?}"),
+    };
     let fin = wait_finished(&sink, run, Duration::from_secs(10)).await;
     assert!(fin.summary.deferred);
     let build = calls(&dir)

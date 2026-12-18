@@ -14,6 +14,39 @@ pub enum CodingAgent {
     Claude,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentReport {
+    pub summary: String,
+    pub evidence: String,
+    pub next_step: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub struct QueryContext {
+    pub adapter: String,
+    pub total: usize,
+    pub assets: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct QueryRequest {
+    pub question: String,
+    pub context: QueryContext,
+    pub descriptions: bool,
+    pub agent: CodingAgent,
+    pub model: String,
+    pub request: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryDraft {
+    pub title: String,
+    pub sql: String,
+    pub assumptions: String,
+}
+
 #[derive(Serialize)]
 pub struct Investigation {
     pub clients: Vec<CodingAgent>,
@@ -275,6 +308,7 @@ pub struct NodeStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeDetail {
+    pub rules: Vec<YamlRule>,
     pub unique_id: String,
     pub name: String,
     pub resource_type: String,
@@ -412,7 +446,19 @@ pub struct ColumnEdge {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ColumnConsumer {
+    pub node: String,
+    pub column: String,
+    pub tests: Vec<String>,
+    /// These depend on the model. Exposure definitions don't establish column use.
+    pub exposures: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ColumnLineage {
+    /// Starting column followed by downstream columns in breadth-first order.
+    pub consumers: Vec<ColumnConsumer>,
     pub available: bool,
     pub reason: Option<String>,
     /// Transitive, both directions from (uniqueId, column)
@@ -426,6 +472,9 @@ pub struct ColumnLineage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
+    /// Live only. Identifies builds started from Changes across page reloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_build: Option<BuildWhich>,
     pub id: RunId,
     pub project_id: ProjectId,
     pub command: String,
@@ -662,6 +711,7 @@ impl ChangeBaseKind {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildWhich {
+    Outstanding,
     /// `build -s <roots>`
     Changed,
     /// `build -s <roots with +>`
@@ -729,7 +779,38 @@ pub struct ChangesState {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct BuildCheck {
+    pub causes: Vec<String>,
+    pub unique_id: String,
+    pub state: String,
+    pub run_id: Option<RunId>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct BuildEstimate {
+    pub parallel: f64,
+    pub serial: f64,
+    pub timed: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BuildPlan {
+    #[serde(skip)]
+    pub target: Option<String>,
+    pub checks: Vec<BuildCheck>,
+    pub changed: BuildEstimate,
+    pub impacted: BuildEstimate,
+    pub outstanding: BuildEstimate,
+    pub command: Option<String>,
+    #[serde(skip)]
+    pub selectors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangeSet {
+    pub plan: BuildPlan,
     pub base: ChangeBase,
     /// Changed nodes: added, modified and renamed first, then deleted and disabled.
     pub roots: Vec<ChangeNode>,
@@ -790,7 +871,20 @@ pub enum ChangeKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ColumnChange {
+    pub name: String,
+    pub kind: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangeNode {
+    #[serde(default)]
+    pub yaml_paths: Vec<String>,
+    #[serde(default)]
+    pub column_changes: Vec<ColumnChange>,
     pub unique_id: String,
     pub name: String,
     pub resource_type: String,
@@ -1594,4 +1688,35 @@ mod tests {
         let w: BuildWhich = serde_json::from_value(json!("impacted")).unwrap();
         assert_eq!(w, BuildWhich::Impacted);
     }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildStatus {
+    pub state: &'static str,
+    pub run_id: Option<RunId>,
+    pub at: Option<String>,
+    pub failed: bool,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub columns: Vec<ColumnChange>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DefinitionDiff {
+    pub field: String,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct YamlRule {
+    pub kind: String,
+    pub columns: Vec<String>,
+    pub detail: Option<String>,
+    pub target: Option<String>,
+    pub target_id: Option<String>,
+    pub fields: Vec<String>,
+    pub test_id: Option<String>,
 }

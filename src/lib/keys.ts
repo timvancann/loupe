@@ -14,6 +14,7 @@ export type Verb = 'build' | 'run' | 'test';
 export type Scope = 'upstream' | 'only' | 'downstream' | 'both';
 
 export type Action =
+	| { type: 'settings' }
 	| { type: 'search' }
 	| { type: 'commandMode' }
 	| { type: 'focusCommand' }
@@ -69,7 +70,7 @@ export interface Binding {
 	/** What it does: a fixed action, or one built from the key pressed. None for `local`. */
 	action?: Action | ((key: string) => Action);
 	/** The app menu this belongs in, when it belongs in one. */
-	menu?: 'File' | 'View' | 'Go' | 'Run' | 'Help';
+	menu?: 'loupe' | 'File' | 'View' | 'Go' | 'Run' | 'Help';
 }
 
 const VERB_KEYS: [string, Verb][] = [
@@ -86,6 +87,7 @@ const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 export const BINDINGS: readonly Binding[] = [
 	// Everywhere
+	{ id: 'settings', label: 'Settings…', group: 'Everywhere', when: 'global', chords: [{ key: ',', mod: true }], action: { type: 'settings' }, menu: 'loupe' },
 	{ id: 'search', label: 'Search', group: 'Everywhere', when: 'global', chords: [{ key: 'k', mod: true }], action: { type: 'search' }, menu: 'Go' },
 	{ id: 'search-slash', label: 'Search', group: 'Everywhere', when: 'page', chords: [{ key: '/' }], action: { type: 'search' } },
 	{ id: 'command-mode', label: 'Run a dbt command from search', group: 'Everywhere', when: 'page', chords: [{ key: '>' }], action: { type: 'commandMode' } },
@@ -145,7 +147,7 @@ export const BINDINGS: readonly Binding[] = [
 		})
 	),
 	{ id: 'changes-refresh', label: 'Refresh', group: 'Changes', when: 'local', chords: [{ key: 'r' }] },
-	{ id: 'changes-build', label: 'Build changed', group: 'Changes', when: 'local', chords: [{ key: 'b' }] },
+	{ id: 'changes-build', label: 'Build outstanding changes', group: 'Changes', when: 'local', chords: [{ key: 'b' }] },
 	{ id: 'changes-build-impacted', label: 'Build impacted', group: 'Changes', when: 'local', chords: [{ key: 'b', shift: true }] },
 	{ id: 'changes-copy', label: 'Copy selector', group: 'Changes', when: 'local', chords: [{ key: 'c' }] },
 	{ id: 'changes-lineage', label: 'Show in lineage', group: 'Changes', when: 'local', chords: [{ key: 'l' }] },

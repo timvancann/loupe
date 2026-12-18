@@ -39,6 +39,10 @@ pub struct Constraint {
     #[serde(rename = "type", deserialize_with = "null_default")]
     pub kind: String,
     pub expression: Option<String>,
+    pub to: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub to_columns: Vec<String>,
+    pub name: Option<String>,
     /// Model-level constraints: the columns they cover.
     #[serde(deserialize_with = "null_default")]
     pub columns: Vec<String>,

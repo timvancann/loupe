@@ -11,7 +11,7 @@ use super::{blocking, manifest_key, Core, Ctx, LockExt, ProjectRt, R};
 use crate::changes::base;
 use crate::changes::compute::{self, LsKind, SlimManifest};
 use crate::changes::git::{self, GitError, ProcessGit, RepoInfo};
-use crate::changes::my_dev;
+use crate::changes::{my_dev, plan};
 use crate::dbt::log::parse_line;
 use crate::dbt::runner::{self, DeferMode};
 use crate::project::profiles;
@@ -283,9 +283,6 @@ impl Core {
         Ok(())
     }
 
-    /// Starts `build -s <roots>` (or with `+`) from the cached ready set through
-    /// `start_run_with`: `DeferMode::Off` for git bases, `On(folder)` for Production when the
-    /// toggle is on. Refuses unless the set is `ready`. Plan Task 6, ruling 6.
     /// The diff of one file of the current change set against its git base. Only a path the set
     /// lists is read, so the page cannot ask for any other file.
     pub async fn get_file_diff(self: &Arc<Self>, id: ProjectId, path: String) -> R<FileDiff> {
@@ -337,6 +334,7 @@ impl Core {
 
     /// `defer`: the page's "with defer" checkbox. None (the palette) follows the project's defer
     /// toggle (ruling 23). Either way it defers only when a production manifest is set.
+    /// One Changes build at a time per project, including time spent queued.
     pub async fn build_changes(
         self: &Arc<Self>,
         id: ProjectId,
@@ -344,9 +342,33 @@ impl Core {
         defer: Option<bool>,
     ) -> R<RunId> {
         let rt = self.rt(id).await?;
+        // Serialize only Changes submissions. Other commands can still queue normally.
+        let _start = rt
+            .changes_start
+            .try_lock()
+            .map_err(|_| "A Changes build is already starting.".to_string())?;
+        if let Some(run) = self
+            .runs
+            .l()
+            .values()
+            .find(|h| h.project_id == id && h.live.l().summary.change_build.is_some())
+        {
+            return Err(format!(
+                "Changes build #{} is already queued or running.",
+                run.id
+            ));
+        }
+        let ctx = self.ctx(&rt).await?;
+        let target = ctx.row.target.clone().or_else(|| ctx.default_target());
         let selectors = {
             let m = rt.changes.l();
             match (&m.state.set, m.state.state, m.state.stale) {
+                (Some(set), ChangesPhase::Ready, false) if set.plan.target != target => {
+                    return Err("The target changed. Refresh Changes before building.".into());
+                }
+                (Some(set), ChangesPhase::Ready, false) if which == BuildWhich::Outstanding => {
+                    set.plan.selectors.clone()
+                }
                 (Some(_), ChangesPhase::Ready, false) => m.selectors.clone(),
                 _ => {
                     return Err(
@@ -358,7 +380,6 @@ impl Core {
         if selectors.is_empty() {
             return Err("Nothing to build: none of the changed nodes can be built.".into());
         }
-        let ctx = self.ctx(&rt).await?;
         let defer = if defer.unwrap_or(ctx.row.defer_enabled) {
             prod_folder(&ctx)
         } else {
@@ -371,7 +392,8 @@ impl Core {
             Some(d) => DeferMode::On(d),
             None => DeferMode::Off,
         };
-        self.start_run_with(id, args, display, mode).await
+        self.start_run_kind(id, args, display, mode, None, Some(which))
+            .await
     }
 
     /// After a manifest reload: a set in memory is marked stale (the page, if open, asks again).
@@ -579,7 +601,10 @@ impl Core {
             let force = std::mem::take(&mut m.force);
             let cached = m.state.state == ChangesPhase::Ready
                 && !m.state.stale
-                && m.state.set.as_ref().is_some_and(|s| s.base.kind == kind)
+                && m.state.set.as_ref().is_some_and(|s| {
+                    s.base.kind == kind
+                        && s.plan.target == ctx.row.target.clone().or_else(|| ctx.default_target())
+                })
                 && m.base_key.as_deref() == Some(resolved.key.as_str())
                 && m.manifest == mkey;
             if cached && !force {
@@ -739,7 +764,8 @@ impl Core {
 
         let latest = rt.latest();
         let status = |u: &str| latest.get(u).map(|l| l.status.status.clone());
-        let classified = compute::classify(&rows, &basem, &current, &files, status);
+        let git_files = r.sha.as_ref().and(r.repo.as_ref()).map(|_| files.as_slice());
+        let classified = compute::classify(&rows, &basem, &current, git_files, status);
         let built = self
             .store
             .call(move |c| store::successful_nodes(c, id))
@@ -791,7 +817,31 @@ impl Core {
             ChangeBaseKind::Production => manifest_path.as_deref().and_then(age_secs),
             _ => None,
         };
+        let target = ctx.row.target.clone().or_else(|| ctx.default_target());
+        let history = self
+            .store
+            .call(move |c| plan::history(c, id, target))
+            .await
+            .map_err(|e| Fail::new(ChangesErrorKind::Dbt, e))?;
+        let runs = crate::run_state::runs_dir(&self.cache_dir, id);
+        let manifest_at = current.metadata.generated_at.clone();
+        let (plan, classified, impact) = blocking(move || {
+            let signatures = plan::read(&ls_dir.join("manifest.json"), None).unwrap_or_default();
+            let plan = plan::plan(
+                &current,
+                &classified.roots,
+                &impact,
+                &classified.selectors,
+                history,
+                &signatures,
+                &runs,
+            );
+            (plan, classified, impact)
+        })
+        .await
+        .map_err(|e| Fail::new(ChangesErrorKind::Dbt, e))?;
         let set = ChangeSet {
+            plan,
             base: ChangeBase {
                 kind: r.kind,
                 label,
@@ -819,7 +869,7 @@ impl Core {
             files,
             unmapped_files: unmapped,
             computed_at: now(),
-            manifest_at: current.metadata.generated_at.clone(),
+            manifest_at,
         };
         Ok((set, classified.selectors))
     }

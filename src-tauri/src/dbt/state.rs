@@ -281,6 +281,7 @@ mod tests {
     pub fn summary() -> RunSummary {
         RunSummary {
             id: 1,
+            change_build: None,
             project_id: 1,
             command: "build".into(),
             target: None,

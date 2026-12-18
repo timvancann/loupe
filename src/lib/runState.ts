@@ -82,3 +82,49 @@ export function isShowing(s: LiveState | null | undefined, now = Date.now(), hol
 	if (!s.finished) return true;
 	return s.finishedAt != null && now - s.finishedAt < holdMs;
 }
+
+export function activeChangeBuild(active: Record<number, LiveState>) {
+	return Object.values(active).find(r => r.summary.changeBuild)?.summary;
+}
+
+/** One project can have multiple queued runs. A newer ID must never hide an
+ * earlier run's final event, or let a late list/snapshot resurrect it. */
+export class RunQueue {
+	active: Record<number, LiveState> = {};
+	#finished = new Set<number>();
+	#last: LiveState | null = null;
+
+	get showing() {
+		const runs = Object.values(this.active);
+		return runs.find(r => r.summary.status === 'running') ?? runs[0] ?? this.#last;
+	}
+
+	hasFinished(id: number) {
+		return this.#finished.has(id);
+	}
+
+	update(u: RunUpdate) {
+		if (this.hasFinished(u.runId)) return false;
+		const prev = this.active[u.runId] ?? null;
+		const next = applyUpdate(prev, u);
+		if (!next || next === prev) return false;
+		if (next.finished) {
+			this.#finished.add(u.runId);
+			this.#last = next;
+			delete this.active[u.runId];
+		} else this.active[u.runId] = next;
+		return true;
+	}
+
+	restore(snapshot: LiveRun | null, list: RunSummary[]) {
+		for (const summary of list) {
+			if (summary.source !== 'local' || !['queued', 'running'].includes(summary.status)) continue;
+			if (!this.hasFinished(summary.id) && !this.active[summary.id])
+				this.active[summary.id] = fromSnapshot({ summary, seq: -1, nodes: {}, logTail: [] });
+		}
+		if (!snapshot || this.hasFinished(snapshot.summary.id)) return;
+		const id = snapshot.summary.id;
+		const next = applySnapshot(this.active[id] ?? null, snapshot);
+		if (next) this.active[id] = next;
+	}
+}

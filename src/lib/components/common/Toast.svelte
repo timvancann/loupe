@@ -5,8 +5,9 @@
 
 {#if app.toast}
 	<div class="toast" role="status">
-		{#if app.toast.kind === 'error'}<StatusGlyph status="error" />{/if}
+		{#if app.toast.kind !== 'info'}<StatusGlyph status={app.toast.kind} />{/if}
 		<span>{app.toast.text}</span>
+		{#if app.toast.href}<a href={app.toast.href} onclick={() => app.toast = null}>View run</a>{/if}
 		<button class="ghost" onclick={() => (app.toast = null)} aria-label="Dismiss">Close</button>
 	</div>
 {/if}

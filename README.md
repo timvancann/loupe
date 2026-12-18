@@ -28,7 +28,11 @@ The installers are not signed with paid certificates, so macOS and Windows ask y
 ## What it does
 
 - **Run history outside the repo.** [Connect a mounted cloud storage folder](INSTALL.md#import-run-history-from-cloud-storage) to see production and CI runs alongside local runs. Loupe reads the artifacts without modifying them.
-- **Investigate runs with your coding agent.** [Open Codex or Claude Code](INSTALL.md#investigate-a-run) with read-only access to saved run metadata. Sign in through the client you already use.
+- **Spot edits since a build.** An amber dot marks a model or snapshot whose definition or dependencies changed since its last successful local build on the selected target. Right-click it and choose **Compare with last successful build** for source SQL and declared column changes. Loupe runs an isolated dbt parse for this check and keeps the last successful definition locally. Previews and SQL runner queries leave it intact.
+- **Inspect YAML declarations.** Expand **Constraints and relationships** in a model’s Overview or follow a reference from Columns. In Changes, open the YAML path or the **YAML** link beside the SQL file to review its Git diff.
+- **Plan a build.** [Check verification and timing estimates](INSTALL.md#plan-a-build), trace affected columns and choose which changes to build.
+- **Draft SQL from a question.** [Set up Codex or Claude Code](INSTALL.md#set-up-ai-clients) and review the project context, SQL and assumptions before running a query.
+- **Investigate runs.** [Trace a failure](INSTALL.md#investigate-a-run) through dependencies or request a summary from Codex or Claude Code inside Loupe. Sign in through the client you already use.
 - **Project-specific uv environments.** Loupe runs dbt from each project's `.venv`, so projects can use different dbt versions and adapters without switching environments by hand.
 
 ## Get started

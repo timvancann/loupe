@@ -29,6 +29,8 @@
 	import { formatAge } from '#lib/format.ts';
 	import { runHref } from '#lib/paths.ts';
 	import StatusGlyph from '#lib/components/common/StatusGlyph.svelte';
+	import BuildPlan from '#lib/components/changes/BuildPlan.svelte';
+	import { defaultBuild, recommendation } from '#lib/buildPlan.ts';
 	import ChangeList from '#lib/components/changes/ChangeList.svelte';
 	import ChangesHelp from '#lib/components/changes/ChangesHelp.svelte';
 	import DiffPanel from '#lib/components/changes/DiffPanel.svelte';
@@ -127,7 +129,8 @@
 		el?.focus();
 		el?.setSelectionRange(el.value.length, el.value.length);
 	}
-	const counts = $derived({ changed: roots.length, impacted: set?.impact.length ?? 0 });
+	const primaryBuild = $derived(set ? defaultBuild(set) : 'changed');
+	const counts = $derived({ changed: roots.length, outstanding: set ? recommendation(set).pending : 0, impacted: set?.impact.length ?? 0 });
 
 	// ---- Compare with prod (compare spec D2, D8, §3): Production and My dev bases only ----
 	let diffs = $state.raw<DiffResults | null>(null);
@@ -303,23 +306,21 @@
 		clearTimeout(confirmTimer);
 	}
 
+	const currentBuild = $derived(app.changeBuild(pid));
+	const buildBusy = $derived(!!app.starting[pid] || !!currentBuild);
+
 	async function build(which: BuildWhich) {
-		if (!app.dbtReady || !ready || !set) return;
+		if (buildBusy || !app.dbtReady || !ready || !set) return;
 		const count = counts[which];
 		if (!count) return;
-		if (needsConfirm(count) && confirming !== which) {
+		if (needsConfirm(which === 'impacted' ? count + roots.length : count) && confirming !== which) {
 			confirming = which;
 			clearTimeout(confirmTimer);
 			confirmTimer = setTimeout(() => (confirming = null), CONFIRM_MS);
 			return;
 		}
 		cancelConfirm();
-		try {
-			const id = await api.buildChanges(pid, which, deferOn);
-			app.notify(`Started run #${id}`);
-		} catch (e) {
-			app.error(e);
-		}
+		await app.buildChanges(pid, which, deferOn);
 	}
 
 	/** The command as the build runs it: with the defer flags when "with defer" is on. */
@@ -371,7 +372,7 @@
 		const base = BASE_KINDS.find((b) => b.key === e.key);
 		if (base) setKind(base.kind);
 		else if (e.key === 'r') refresh();
-		else if (e.key === 'b') build('changed');
+		else if (e.key === 'b') build(primaryBuild);
 		else if (e.key === 'B') build('impacted');
 		else if (e.key === 'c') copySelector();
 		else if (e.key === 'l') showLineage();
@@ -455,13 +456,23 @@
 		</div>
 		<div class="actions">
 			<div class="buttons">
-				{#each [['changed', 'b'], ['impacted', 'B']] as const as [which, key] (which)}
-					{#if confirming === which}
+				{#each [[primaryBuild, 'b'], ['impacted', 'B']] as const as [which, key] (which)}
+					{#if which === 'outstanding' && !counts.outstanding}
+						<button disabled title="Expand Build plan to rebuild all changed models">No outstanding builds</button>
+					{:else if confirming === which && !buildBusy}
 						<button class="primary" onclick={() => build(which)}>Build {counts[which]} {which} on {app.targetName}, click again to start</button>
 					{:else}
-						<button onclick={() => build(which)} disabled={!app.dbtReady || !ready || !counts[which]}>Build {counts[which]} {which} on {app.targetName} <kbd>{key === 'B' ? 'Shift B' : key}</kbd></button>
+						<button onclick={() => build(which)} disabled={buildBusy || !app.dbtReady || !ready || !counts[which]}>Build {counts[which]} {which} on {app.targetName} <kbd>{key === 'B' ? 'Shift B' : key}</kbd></button>
 					{/if}
 				{/each}
+				{#if currentBuild}
+					<a class="build-status" href={runHref(pid, currentBuild.id)}>
+						<StatusGlyph status={currentBuild.status} />
+						#{currentBuild.id} · {currentBuild.changeBuild} build {app.cancelling[currentBuild.id] ? 'cancelling' : currentBuild.status} on {currentBuild.target ?? 'default'}
+					</a>
+				{:else if buildBusy}
+					<span class="muted" role="status">Starting build…</span>
+				{/if}
 				{#if set.command.defer}
 					<label class="defer" title="Unbuilt upstream models resolve to production: {set.command.defer}">
 						<input type="checkbox" checked={withDefer} onchange={(e) => (deferPick = e.currentTarget.checked)} /> {kind === 'myDev' ? 'with defer to production' : 'with defer'}
@@ -499,10 +510,9 @@
 					</span>
 				{/if}
 			</div>
-			<div class="cmd mono muted">
-				<span class="ellipsis" title="dbt {withFlags(set.command.changed)}">dbt {withFlags(set.command.changed)}</span>
-				<span class="ellipsis" title="dbt {withFlags(set.command.impacted)}">dbt {withFlags(set.command.impacted)}</span>
-			</div>
+			{#if roots.length}
+				<BuildPlan {set} {pid} {build} {withFlags} disabled={buildBusy || !ready || !app.dbtReady} {confirming} target={app.targetName} />
+			{/if}
 		</div>
 		<div class="split" class:open={!!diffPath}>
 			<ChangeList {set} {pid} base={set.base.kind} {chip} {openDepths} bind:filesOpen dim={busy} {diffPath} compare={compareView} ontoggle={toggleDepth} onfile={(p) => (diffPath = diffPath === p ? null : p)} />
@@ -579,6 +589,7 @@
 		flex-wrap: wrap;
 		gap: 8px;
 	}
+	.build-status { display: inline-flex; align-items: center; gap: 5px; }
 	.buttons kbd {
 		margin-left: 4px;
 	}
@@ -594,11 +605,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-	}
-	.cmd {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
 	}
 	.split {
 		flex: 1;

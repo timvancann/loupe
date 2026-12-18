@@ -1,7 +1,7 @@
 // CodeMirror 6 setup: a read-only SQL/Jinja viewer and the SQL console editor with ref()/source()
 // and column completion. Colours come from CSS variables, so both themes follow the OS.
 
-import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { autocompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { sql, StandardSQL } from '@codemirror/lang-sql';
 import { yaml } from '@codemirror/lang-yaml';
@@ -10,7 +10,7 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { RefName } from './api';
-import { atColumnSlot, columnsAfter, queryColumns } from './sqlComplete';
+import { dialectFor, sqlSuggestions } from './sqlSuggestions';
 
 const theme = EditorView.theme({
 	'&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: '12px', height: '100%' },
@@ -52,79 +52,21 @@ export function viewerExtensions(lang: 'sql' | 'yaml' = 'sql'): Extension[] {
 	];
 }
 
-/** ref('…') / source('…') completion, plus bare model names that expand to {{ ref('name') }}. */
-export function refCompletion(refs: () => RefName[]) {
-	return (ctx: CompletionContext): CompletionResult | null => {
-		const inCall = ctx.matchBefore(/\b(ref|source)\(\s*['"][\w.]*$/);
-		if (inCall) {
-			const kind = inCall.text.startsWith('ref') ? 'ref' : 'source';
-			const from = inCall.from + inCall.text.search(/['"]/) + 1;
-			const quote = inCall.text.charAt(from - inCall.from - 1);
-			const options: Completion[] = refs()
-				.filter((r) => r.kind === kind)
-				.map((r) => ({
-					label: r.name,
-					type: kind === 'ref' ? 'class' : 'namespace',
-					apply: kind === 'source' ? r.name.split('.').join(`${quote}, ${quote}`) : r.name
-				}));
-			return { from, options, validFor: /^[\w.]*$/ };
-		}
-		const word = ctx.matchBefore(/\w*/);
-		if (!word) return null;
-		// after `alias.` only columns fit (columnCompletion)
-		if (ctx.state.sliceDoc(word.from - 1, word.from) === '.') return null;
-		const doc = ctx.state.doc.toString();
-		const columns = queryColumns(doc, refs()).map(
-			// the type as the hint (the table shows in the info, when there is one)
-			(c): Completion => ({ label: c.column, detail: c.dataType?.toLowerCase() ?? '', info: c.table, type: 'property' })
-		);
-		if (word.from === word.to && !ctx.explicit) {
-			// nothing typed yet: offer the query's columns where a column goes (after `where `)
-			if (!columns.length || !atColumnSlot(ctx.state.sliceDoc(Math.max(0, word.from - 40), word.from))) return null;
-			return { from: word.from, options: columns, validFor: /^\w*$/ };
-		}
-		const options: Completion[] = refs().map((r) => {
-			const parts = r.name.split('.');
-			return {
-				label: r.name,
-				detail: r.kind,
-				type: r.kind === 'ref' ? 'class' : 'namespace',
-				apply: r.kind === 'ref' ? `{{ ref('${r.name}') }}` : `{{ source('${parts[0]}', '${parts.slice(1).join('.')}') }}`
-			};
-		});
-		// the columns of the tables the query already reads: first where a column goes, else
-		// below the models
-		const slot = atColumnSlot(ctx.state.sliceDoc(Math.max(0, word.from - 40), word.from));
-		for (const c of columns) options.push({ ...c, boost: slot ? 1 : -1 });
-		return { from: word.from, options, validFor: /^\w*$/ };
-	};
-}
-
-/** Columns after `alias.` or `model_name.`, from the index columns of that ref() or source(). */
-export function columnCompletion(refs: () => RefName[]) {
-	return (ctx: CompletionContext): CompletionResult | null => {
-		const m = ctx.matchBefore(/\b([A-Za-z_]\w*)\.\w*$/);
-		if (!m) return null;
-		const qualifier = m.text.slice(0, m.text.indexOf('.'));
-		const found = columnsAfter(qualifier, ctx.state.doc.toString(), refs());
-		if (!found) return null;
-		return {
-			from: m.from + qualifier.length + 1,
-			options: found.columns.map((c) => ({ label: c.name, detail: c.dataType?.toLowerCase() ?? '', type: 'property' })),
-			validFor: /^\w*$/
-		};
-	};
-}
-
-export function editorExtensions(opts: { refs: () => RefName[]; onRun: () => void; onChange: (doc: string) => void; placeholder?: string }): Extension[] {
+export function dialectExtensions(adapter: string, refs: () => RefName[]): Extension[] {
 	return [
-		...base,
+		sql({ dialect: dialectFor(adapter) }),
+		autocompletion({ override: [sqlSuggestions(refs, adapter)], icons: false })
+	];
+}
+
+export function editorExtensions(opts: { dialect: Extension; onRun: () => void; onChange: (doc: string) => void; placeholder?: string }): Extension[] {
+	return [
+		theme, syntaxHighlighting(highlight), opts.dialect, lineNumbers(),
 		history(),
 		drawSelection(),
 		highlightActiveLine(),
 		indentOnInput(),
 		bracketMatching(),
-		autocompletion({ override: [refCompletion(opts.refs), columnCompletion(opts.refs)], icons: false }),
 		keymap.of([
 			{ key: 'Mod-Enter', run: () => (opts.onRun(), true) },
 			...defaultKeymap,

@@ -3,6 +3,7 @@
 	// last run's nodes and log, so the drawer still answers "what just happened"; the Runs tab
 	// holds the full history. 280px above the command bar.
 	import { api, type RunDetail } from '#lib/api.ts';
+	import { runMenu } from '#lib/contextMenu.svelte.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { formatCounts } from '#lib/status.ts';
 	import { formatAge } from '#lib/format.ts';
@@ -73,7 +74,7 @@
 
 <section class="drawer" aria-label="Live" bind:this={el}>
 	<div class="col">
-		<div class="h">
+		<div class="h" use:runMenu={live?.summary ?? null}>
 			<h2>
 				{#if live && !live.finished}Live{:else if shown}Last run{:else}Live{/if}
 				{#if shown && app.projectId != null}

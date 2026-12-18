@@ -54,13 +54,44 @@ Loupe looks for `run/invocations/*.parquet` and `run/results/*.parquet` under th
 
 For live development and tests, see [Contributing](CONTRIBUTING.md).
 
+## Plan a build
+
+In **Changes**, expand **Build plan** to compare commands and estimated durations. **Verification by model** links to the latest relevant local run on the selected target. When a definition differs, **View diff** compares the saved run with the current Changes snapshot. Pick a model, test or macro to inspect what changed. The full diff requires both snapshots. A verified model has a matching saved definition, including upstream definitions, and passed its attached data tests in the same build. This checks code and test outcomes. It cannot confirm the contents of upstream tables or changes made outside Loupe. Builds before this feature, missing snapshots and changes to definitions can all require another check.
+
+**Outstanding** selects changed models, seeds and snapshots that still need a successful check. The first build button and **B** select only outstanding work when some changes are already covered. To rebuild everything in the change set, expand **Build plan** and choose **Changed**. Models already built without data tests are shown separately. **Impacted** includes the changed assets and their downstream dependencies. The recommendation considers column changes, indirect changes and downstream failures. Review the target, command and defer setting before starting a build.
+
+Estimates use successful task medians from up to 20 recent local runs on this target. The low end assumes independent tasks run together and the high end assumes they run one at a time. Both exclude startup and missing timings. Actual times can fall outside this range.
+
+Open **Column impact** to trace a current or previous column name. Loupe compares declared columns on assets listed in Changes and includes available results from current production comparisons. A rename can appear as a removal and an addition. Missing or older lineage can hide consumers. Exposures are associated with the asset, so they may use different columns.
+
+## Set up AI clients
+
+Open **Settings** from the top bar or press **Cmd+,** on macOS or **Ctrl+,** on Windows and Linux. Under **AI clients**, select Codex or Claude Code. Loupe looks for existing CLI installations. **Detected** means the executable was found. Sign in through the client in your terminal with `codex login` or `claude auth login`. Restart Loupe after changing PATH.
+
+The preferred client applies to SQL drafts and run investigations across projects on this device. If it is unavailable, check the alternate client shown before sending. Leave **SQL model** blank for the CLI default or enter a model ID supported by that client. **SQL context** lets you opt into sharing asset descriptions. Save settings to keep your choices.
+
+## Draft a query
+
+In **SQL → Ask SQL**, describe what you want to find. Loupe searches the current project index locally. **Review context** shows the adapter and the exact asset metadata selected for your question. The selection includes up to 100 assets within a 48,000-byte metadata budget, up to 100 columns and 20 upstream IDs per asset. Mention specific models or columns to help narrow the search.
+
+Ask SQL always requests a query, including for yes/no questions. For example, “Do all sources have a customer_id?” should produce a check for missing columns. Review **Assumptions** for scope limits, especially on large projects. Loupe rejects explanation-only responses. Repeated queries can use dbt Jinja loops over literal lists of names or pairs with `ref`, `source` and `if not loop.last` separators. Use **Compiled** in the editor to inspect the expanded SQL. Generated drafts exclude arbitrary macro calls.
+
+**Generate SQL** sends your question and the displayed metadata to the selected client. Its provider may charge for use. Loupe leaves editor contents, logs, project files and result rows out of the prompt. Check the suggested SQL and assumptions, particularly joins and filters. **Use in editor** transfers the draft and keeps a different previous draft in query history. Only **Run** executes it. Generated SQL is untrusted and may be incorrect or expensive.
+
+For existing SQL, use **Open in SQL** beside the compiled preview. Right-click a model and choose **Open in SQL → Select all columns** or **Compiled SQL**. The editor suggests dbt assets after FROM and JOIN, columns from known tables, and SQL keywords and functions based on context and adapter.
+
 ## Investigate a run
 
-Install Codex CLI or Claude Code, sign in through that client and make sure its executable is on Loupe’s PATH. Restart Loupe after installation. On Windows use a native executable. On macOS allow Terminal automation when prompted. On Linux use GNOME Terminal, Xfce Terminal, Konsole, Kitty, Alacritty or xterm.
+For a failed run, choose **Trace failures** to see upstream failures, skipped dependencies, possible exposure impact and recent results from the same source. Paths use the current graph up to 100 steps away. They can differ from the graph at run time. This view works without an agent.
 
-Open a finished local or imported run and select **Investigate with agent**. Review the project folder and prompt, then choose **Open Codex** or **Open Claude Code**. This starts an interactive terminal session in the project using Codex read-only mode or Claude Code plan mode. Loupe supplies MCP settings for this launch only. It never requests an API key or reads your client’s credentials. Your client’s account, usage limits and billing apply.
+Install Codex CLI or Claude Code, sign in through that client and make sure its executable is on Loupe’s PATH. Restart Loupe after installation. On Windows use a native executable. Use a recent CLI version that supports structured output.
 
-Only use trusted projects. Opening the session submits the displayed prompt. The client can read project files, use its own configured tools and send information to its provider. Review permission requests before granting access.
+Open a finished local or imported run and select **Investigate with agent**. Choose your client and how to investigate.
+
+- **Summary in Loupe** runs the client in a temporary working directory without opening a terminal. **Summarize run** sends the run ID, status and up to 50 asset IDs, statuses and timings, failures first. Loupe excludes project files, logs, SQL and credentials from the input. Verify the generated summary, evidence and suggested next step against the results. Closing the dialog stops an active request. Loupe allows one summary at a time and stops after two minutes.
+- **Interactive terminal** opens Codex in read-only mode or Claude Code in plan mode in the project folder. Review the project and prompt before launching. Loupe supplies MCP settings for this launch only. On macOS allow Terminal automation when prompted. On Linux use GNOME Terminal, Xfce Terminal, Konsole, Kitty, Alacritty or xterm.
+
+Only use trusted projects and clients. Both modes send information to the client’s provider. Your account, usage limits and billing apply, even if you stop a request. Loupe never requests an API key or reads your client’s credentials. Interactive sessions can read project files and use configured tools. Review permission requests before granting access.
 
 ### Read-only MCP
 

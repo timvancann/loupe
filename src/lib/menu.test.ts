@@ -37,6 +37,11 @@ describe('app menu', () => {
 		}
 		expect(bindingItems.find((i) => i.binding.id === 'cancel-run')?.accelerator).toBe('CmdOrCtrl+.');
 	});
+	it('opens Settings from the app menu and while typing', () => {
+		const item = bindingItems.find(i => i.binding.id === 'settings');
+		expect(item).toMatchObject({ menu: 'loupe', accelerator: 'CmdOrCtrl+,' });
+		expect(matchKey({ key: ',', metaKey: true }, { inInput: true, model: false, pending: null })).toEqual({ type: 'settings' });
+	});
 	it('keeps an Edit menu so copy and paste work in text fields', () => {
 		const edit = spec.find((s) => s.text === 'Edit')!;
 		expect(edit.items.filter((i) => i.kind === 'predefined').map((i) => (i.kind === 'predefined' ? i.item : ''))).toEqual(['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'SelectAll']);

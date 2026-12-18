@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import RuleTarget from './RuleTarget.svelte';
 	// Columns: name, type, drift, description, constraints, tests. Clicking a column opens its
 	// lineage. When column lineage is unavailable (dbt-oss) a single line says so, with Refresh
 	// lineage. Drift comes from the Health page's last drift check; tests are the ones attached to
@@ -54,6 +56,14 @@
 	]);
 	const testsOf = $derived(testsByColumn(node.uniqueId, node.tests));
 	const label = (t: TestInfo) => t.testName ?? t.name;
+	const focusColumn = $derived(page.url.searchParams.get('column')?.toLowerCase());
+	function reveal(row: HTMLTableRowElement, selected: boolean) {
+		const update = (active: boolean) => {
+			if (active) row.scrollIntoView({ block: 'center' });
+		};
+		update(selected);
+		return { update };
+	}
 	const anyConstraints = $derived(columns.some((c) => c.constraints.length));
 </script>
 
@@ -74,7 +84,8 @@
 			<tbody>
 				{#each columns as c (c.name)}
 					{@const d = drift.get(key(c.name))}
-					<tr class="click" onclick={() => goto(nodeHref(pid, node.uniqueId, 'lineage', c.name))} title="Show lineage of {c.name}">
+					{@const selected = focusColumn === key(c.name)}
+					<tr class="click" class:selected use:reveal={selected} onclick={() => goto(nodeHref(pid, node.uniqueId, 'lineage', c.name))} title="Show lineage of {c.name}">
 						<td class="mono">
 							<span class="cname">
 								{c.name}
@@ -105,7 +116,10 @@
 						{#if anyConstraints}
 							<td>
 								<span class="tags">
-									{#each c.constraints as k (k)}<span class="chip mono">{k}</span>{/each}
+									{#each c.constraints as k}<span class="chip mono">{k}</span>{/each}
+									{#each node.rules.filter(r => !r.testId && r.target && r.columns.some(col => key(col) === key(c.name))) as rule}
+										<RuleTarget {rule} {pid} />
+									{/each}
 								</span>
 							</td>
 						{/if}
@@ -113,6 +127,8 @@
 							<span class="tags">
 								{#each testsOf.get(key(c.name)) ?? [] as t (t.uniqueId)}
 									<span class="chip" title={t.name}><StatusGlyph status={app.liveStatus(t.uniqueId) ?? t.status ?? 'never'} size={10} />&nbsp;{label(t)}</span>
+									{@const rule = node.rules.find(r => r.testId === t.uniqueId)}
+									{#if rule}<RuleTarget {rule} {pid} />{/if}
 								{/each}
 							</span>
 						</td>
@@ -131,6 +147,7 @@
 </div>
 
 <style>
+	tr.selected td { background: var(--raised); box-shadow: inset 0 -1px var(--accent); }
 	.tab {
 		overflow-y: auto;
 		flex: 1;

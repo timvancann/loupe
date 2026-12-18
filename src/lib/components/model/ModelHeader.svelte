@@ -25,6 +25,7 @@
 	);
 	const documented = $derived(node.columns.filter((c) => c.description.trim()).length);
 	const runnable = $derived(['model', 'seed', 'snapshot', 'source'].includes(node.resourceType));
+	const build = $derived(app.builds[node.uniqueId]);
 	const badge = $derived(changes.badge(app.projectId, node.uniqueId));
 
 	// Health chips: only real breakage from the stored results (never runs a check)
@@ -72,12 +73,27 @@
 		{:else if node.latest}
 			<span class="stgroup">
 				<span class="st"><StatusGlyph status={nodeGlyph(node.latest.status, node.resourceType)} /> {node.resourceType === 'source' && node.latest.status === 'warn' ? 'stale (warn)' : node.resourceType === 'source' && node.latest.status === 'error' ? 'stale (error)' : node.latest.status}</span>
-				<span class="muted">local</span>
+				<span class="muted">{build?.state === 'current' && build.runId === node.latest.runId && !build.failed ? 'built locally' : 'local'}</span>
 				<span class="num">{formatDuration(node.latest.executionTime)}</span>
 				<span class="muted">{formatAge(node.latest.completedAt, app.now)}</span>
 			</span>
 		{:else if runnable}
 			<span class="muted">not run locally yet</span>
+		{/if}
+		{#if build && !live}
+			{#if build.failed && !['error', 'fail', 'runtime error'].includes(node.latest?.status ?? '')}
+				<span class="failed">Latest build failed</span>
+			{/if}
+			{#if build.state === 'modified' || build.state === 'upstream'}
+				<button class="chip stale" title="Preview results may differ from the built relation. Compare with last successful build"
+					onclick={() => app.comparing = { uniqueId: node.uniqueId, name: node.name }}>
+					{build.state === 'modified' ? 'Modified' : 'Upstream changed'} since build · {formatAge(build.at, app.now)}
+				</button>
+			{:else if build.state === 'never' && node.latest}
+				<span class="muted">No successful build on this target</span>
+			{:else if build.state === 'unavailable'}
+				<span class="muted">Build comparison unavailable</span>
+			{/if}
 		{/if}
 		{#each chips as c (c.text)}
 			<a class="chip health" href={healthHref(app.projectId ?? 0, c.section)}><StatusGlyph status={c.glyph} size={10} /> {c.text}</a>
@@ -110,6 +126,9 @@
 </header>
 
 <style>
+	.failed { color: var(--err); }
+	.stale { color: var(--warn); cursor: pointer; }
+	.stale:hover { text-decoration: underline; }
 	header {
 		padding: 12px 16px 8px;
 		display: flex;

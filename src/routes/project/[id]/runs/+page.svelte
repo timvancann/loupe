@@ -3,6 +3,7 @@
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, type ArtifactLocation, type RunSummary } from '#lib/api.ts';
+	import { runMenu } from '#lib/contextMenu.svelte.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { insightsHref, runHref, runResultHref } from '#lib/paths.ts';
 	import { formatAge, formatDuration, secondsBetween } from '#lib/format.ts';
@@ -56,16 +57,18 @@
 		app.crumbs = [];
 	});
 
+	let generation = 0;
 	function loadRuns(id: number) {
+		const request = ++generation;
 		api.listRuns(id).then(
 			(r) => {
-				if (id !== pid) return;
+				if (id !== pid || request !== generation) return;
 				runs = r;
 				loaded = true;
 				loadError = null;
 			},
 			(e) => {
-				if (id !== pid) return;
+				if (id !== pid || request !== generation) return;
 				loaded = true;
 				loadError = String(e);
 			}
@@ -100,9 +103,12 @@
 		}
 	}
 
-	const live = $derived(app.liveRun);
-	const shown = $derived(filterBySource(filter === 'all' ? runs : runs.filter((r) => r.status === filter), source));
-	const statusOf = (r: RunSummary) => (live && !live.finished && live.runId === r.id ? live.summary.status : r.status);
+	const allRuns = $derived.by(() => {
+		const active = app.active[pid] ?? {};
+		const pending = Object.values(active).map(r => r.summary).reverse();
+		return [...pending, ...runs.filter(r => !active[r.id] && r.projectId === pid)];
+	});
+	const shown = $derived(filterBySource(filter === 'all' ? allRuns : allRuns.filter((r) => r.status === filter), source));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (!listShortcut(e) || sourcesOpen || app.paletteOpen || app.switcherOpen || app.shortcutsOpen) return;
@@ -144,6 +150,8 @@
 					{#if selected.firstFailure && app.detail?.deferPath && app.dbtReady}
 						· <a href={runHref(pid, selected.id)}>Reproduce locally in Failures</a>
 					{/if}
+				{:else if ['queued', 'running'].includes(selected.status)}
+					· Right-click to cancel
 				{:else if app.dbtReady}
 					· <kbd>Shift</kbd> <kbd>R</kbd> reruns
 				{/if}
@@ -178,14 +186,15 @@
 			<tbody>
 				{#each shown as r, i (r.id)}
 					{@const delta = durationDelta(runs, r)}
-					<tr class="click" class:sel={i === active} onmouseenter={() => (active = i)}>
-						<td class="g"><StatusGlyph status={statusOf(r)} /></td>
+					<tr class="click" use:runMenu={r} class:sel={i === active} onmouseenter={() => (active = i)}>
+						<td class="g"><StatusGlyph status={r.status} /></td>
 						<td class="num muted rid">#{r.id}</td>
 						<!-- the command is the row's link; its ::after covers the row, so any click opens the run and Cmd-click opens a tab -->
 						<td class="mono cmd"><a class="rowlink ellipsis" onfocus={() => (active = i)} href={runHref(pid, r.id)}>{r.command}</a></td>
 						<td class="muted">{r.target ?? 'unknown'}</td>
 						<td>
-							{#if isImported(r)}<span class="chip prod" title="Imported from {r.source}{r.gitBranch ? `, ${r.gitBranch}` : ''}{r.gitSha ? ` at ${r.gitSha.slice(0, 7)}` : ''}">{r.source}</span>
+							{#if app.cancelling[r.id]}<span class="muted">Cancelling…</span>
+							{:else if isImported(r)}<span class="chip prod" title="Imported from {r.source}{r.gitBranch ? `, ${r.gitBranch}` : ''}{r.gitSha ? ` at ${r.gitSha.slice(0, 7)}` : ''}">{r.source}</span>
 							{:else if r.deferred}<span class="chip">defer</span>{/if}
 						</td>
 						<td class="num">

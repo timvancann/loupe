@@ -10,6 +10,7 @@
 	import { app } from '#lib/stores/app.svelte.ts';
 	import { formatAge, formatDuration } from '#lib/format.ts';
 	import { rowCount, toCsv } from '#lib/table.ts';
+	import AskSql from '#lib/components/sql/AskSql.svelte';
 	import SqlEditor from '#lib/components/sql/SqlEditor.svelte';
 	import ResultTable from '#lib/components/common/ResultTable.svelte';
 	import SplitPane from '#lib/components/common/SplitPane.svelte';
@@ -126,7 +127,7 @@
 			<div class="main">
 				<!-- the editor stays mounted under the Compiled view, keeping its undo history -->
 				<div class="editor" class:hidden={view === 'compiled'}>
-					<SqlEditor bind:value={() => sql, setSql} {refs} onrun={run} />
+					<SqlEditor adapter={app.detail?.adapter?.toLowerCase() ?? ''} bind:value={() => sql, setSql} {refs} onrun={run} />
 				</div>
 				{#if view === 'compiled'}
 					<div class="editor compiled" aria-readonly="true">
@@ -147,6 +148,12 @@
 						<button class:on={view === 'sql'} onclick={() => (view = 'sql')}>SQL</button>
 						<button class:on={view === 'compiled'} onclick={() => (view = 'compiled')} title="The SQL dbt sends, with ref() and source() resolved">Compiled</button>
 					</div>
+					{#key pid}
+						<AskSql {pid} hasDraft={!!sql.trim()} useDraft={(draft) => {
+							view = 'sql';
+							void s.seed(draft.sql, draft.title, (e) => app.error(e));
+						}} />
+					{/key}
 					{#if s.running}
 						<button class="primary" onclick={cancel}>Cancel <kbd>Esc</kbd></button>
 						<span class="muted num"><StatusGlyph status="running" size={10} /> running {formatDuration(elapsed / 1000)}</span>
@@ -271,6 +278,7 @@
 	}
 	.bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 12px;
 		padding: 6px 16px;

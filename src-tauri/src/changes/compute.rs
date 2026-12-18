@@ -137,6 +137,13 @@ pub struct SlimMetadata {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct SlimNode {
+    pub description: Option<String>,
+    pub constraints: serde_json::Value,
+    pub contract: serde_json::Value,
+    pub meta: serde_json::Value,
+    pub test_metadata: serde_json::Value,
+    pub attached_node: Option<String>,
+    pub unrendered_config: serde_json::Value,
     pub unique_id: String,
     pub resource_type: String,
     pub name: Option<String>,
@@ -147,6 +154,67 @@ pub struct SlimNode {
     #[serde(deserialize_with = "version_string")]
     pub version: Option<String>,
     pub config: SlimConfig,
+    pub columns: Option<HashMap<String, SlimColumn>>,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SlimColumn {
+    pub constraints: serde_json::Value,
+    pub description: Option<String>,
+    pub meta: serde_json::Value,
+    pub tags: serde_json::Value,
+    pub data_type: Option<String>,
+}
+
+/// Manifest declarations only. Renaming a column is indistinguishable from removing
+/// one and adding another. An absent type is not evidence that a type changed.
+pub(crate) fn column_changes(
+    base: Option<&SlimNode>,
+    current: Option<&SlimNode>,
+) -> Vec<crate::types::ColumnChange> {
+    let (Some(a), Some(b)) = (base, current) else {
+        return vec![];
+    };
+    let old = a.columns.as_ref();
+    let new = b.columns.as_ref();
+    let names = old
+        .into_iter()
+        .chain(new)
+        .flat_map(|m| m.keys())
+        .collect::<BTreeSet<_>>();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let left = old.and_then(|m| m.get(name));
+            let right = new.and_then(|m| m.get(name));
+            let before = left
+                .and_then(|c| c.data_type.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let after = right
+                .and_then(|c| c.data_type.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let kind = match (left, right) {
+                (None, Some(_)) => "added",
+                (Some(_), None) => "removed",
+                _ if before
+                    .zip(after)
+                    .is_some_and(|(x, y)| !x.eq_ignore_ascii_case(y)) =>
+                {
+                    "retyped"
+                }
+                _ => return None,
+            };
+            Some(crate::types::ColumnChange {
+                name: name.clone(),
+                kind: kind.into(),
+                before: before.map(String::from),
+                after: after.map(String::from),
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -172,13 +240,24 @@ impl SlimManifest {
     }
 
     /// The data tests attached to a node (unit tests left out, as everywhere on the page).
-    fn tests_of<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a str> + 'a {
+    pub(crate) fn tests_of<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a str> + 'a {
+        let owner_id = self
+            .child_map
+            .get_key_value(id)
+            .map(|(key, _)| key.as_str());
         self.child_map
             .get(id)
             .into_iter()
             .flatten()
             .map(String::as_str)
-            .filter(|c| c.starts_with("test."))
+            .filter(move |c| {
+                c.starts_with("test.")
+                    && self
+                        .nodes
+                        .get(*c)
+                        .and_then(|n| n.attached_node.as_deref())
+                        .is_none_or(|owner| Some(owner) == owner_id)
+            })
     }
 
     /// How a node's attached tests did in their latest local results.
@@ -248,6 +327,43 @@ pub struct Classified {
     pub selectors: Vec<String>,
 }
 
+// dbt ls does not report every YAML edit. Compare declarations, not the
+// file timestamp: one schema file often describes dozens of unrelated nodes.
+fn yaml_changes(base: &SlimManifest, current: &SlimManifest, id: &str) -> Vec<String> {
+    let (a, b) = (base.get(id), current.get(id));
+    let mut paths = std::collections::BTreeSet::new();
+    if a.zip(b).is_none_or(|(a, b)| {
+        a.columns != b.columns
+            || a.constraints != b.constraints
+            || a.description != b.description
+            || a.meta != b.meta
+            || a.contract != b.contract
+            || a.unrendered_config != b.unrendered_config
+    }) {
+        for n in a.into_iter().chain(b) {
+            if let Some(p) = n.patch_file().or(n.original_file_path.as_deref()) {
+                paths.insert(p.to_owned());
+            }
+        }
+    }
+    for test in base.tests_of(id).chain(current.tests_of(id)) {
+        let (old, new) = (base.get(test), current.get(test));
+        if old.zip(new).is_none_or(|(l, r)| {
+            l.test_metadata != r.test_metadata || l.unrendered_config != r.unrendered_config
+        }) {
+            for n in old.into_iter().chain(new) {
+                if let Some(path) = &n.original_file_path {
+                    paths.insert(path.clone());
+                }
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .filter(|p| p.ends_with(".yml") || p.ends_with(".yaml"))
+        .collect()
+}
+
 fn change_rank(c: ChangeKind) -> u8 {
     match c {
         ChangeKind::Added | ChangeKind::Modified | ChangeKind::Renamed => 0,
@@ -263,7 +379,7 @@ pub fn classify(
     roots: &[LsRow],
     base: &SlimManifest,
     current: &SlimManifest,
-    renames: &[ChangedFile],
+    git_files: Option<&[ChangedFile]>,
     status: impl Fn(&str) -> Option<String>,
 ) -> Classified {
     struct Row {
@@ -272,7 +388,39 @@ pub fn classify(
     }
     let mut rows: Vec<Row> = Vec::new();
     let mut seen = HashSet::new();
-    for r in roots {
+    // Git comparisons have a definitive file list. Ignore differences caused by
+    // rendered config or adapter defaults in files the user hasn't touched.
+    let files = git_files.map(|files| {
+        files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<HashSet<_>>()
+    });
+    let changed_yaml = |id: &str| {
+        let mut paths = yaml_changes(base, current, id);
+        if let Some(files) = &files {
+            paths.retain(|p| files.contains(p.as_str()));
+        }
+        paths
+    };
+    let extra = current
+        .nodes
+        .values()
+        .chain(current.sources.values())
+        .chain(current.exposures.values())
+        .filter(|n| {
+            ROOT_TYPES.contains(&n.resource_type.as_str()) && base.get(&n.unique_id).is_some()
+        })
+        .filter(|n| !changed_yaml(&n.unique_id).is_empty())
+        .map(|n| LsRow {
+            unique_id: n.unique_id.clone(),
+            resource_type: n.resource_type.clone(),
+            name: n.name(),
+            original_file_path: n.original_file_path.clone(),
+            version: n.version.clone(),
+        })
+        .collect::<Vec<_>>();
+    for r in roots.iter().chain(&extra) {
         if !ROOT_TYPES.contains(&r.resource_type.as_str()) || !seen.insert(r.unique_id.clone()) {
             continue;
         }
@@ -301,6 +449,7 @@ pub fn classify(
         });
         rows.push(Row {
             node: ChangeNode {
+                yaml_paths: changed_yaml(&r.unique_id),
                 unique_id: r.unique_id.clone(),
                 name,
                 resource_type: r.resource_type.clone(),
@@ -310,6 +459,7 @@ pub fn classify(
                     .clone()
                     .or(cur.and_then(|n| n.original_file_path.clone())),
                 renamed_from: None,
+                column_changes: column_changes(base.get(&r.unique_id), cur),
                 latest_status: status(&r.unique_id),
                 tests: current.test_counts(&r.unique_id, &status),
             },
@@ -332,12 +482,14 @@ pub fn classify(
         };
         rows.push(Row {
             node: ChangeNode {
+                yaml_paths: changed_yaml(&n.unique_id),
                 unique_id: n.unique_id.clone(),
                 name: n.name(),
                 resource_type: n.resource_type.clone(),
                 change,
                 path: n.original_file_path.clone(),
                 renamed_from: None,
+                column_changes: vec![],
                 latest_status: status(&n.unique_id),
                 tests: TestCounts::default(),
             },
@@ -345,7 +497,11 @@ pub fn classify(
         });
     }
     // Renames: the deleted row's file is the rename's old path, the added row's its new path.
-    for f in renames.iter().filter(|f| f.status == FileStatus::Renamed) {
+    for f in git_files
+        .unwrap_or_default()
+        .iter()
+        .filter(|f| f.status == FileStatus::Renamed)
+    {
         let Some(old) = f.old_path.as_deref() else {
             continue;
         };
@@ -356,6 +512,10 @@ pub fn classify(
             r.node.change == ChangeKind::Added && r.node.path.as_deref() == Some(f.path.as_str())
         });
         if let (Some(d), Some(a)) = (del, add) {
+            rows[a].node.column_changes = column_changes(
+                base.get(&rows[d].node.unique_id),
+                current.get(&rows[a].node.unique_id),
+            );
             rows[a].node.change = ChangeKind::Renamed;
             rows[a].node.renamed_from = Some(old.to_string());
             rows.remove(d);
@@ -390,13 +550,13 @@ pub fn unmapped_files(
         if let Some(p) = r.renamed_from.as_deref() {
             mapped.insert(p);
         }
+        mapped.extend(r.yaml_paths.iter().map(String::as_str));
         for m in [current, base] {
-            if let Some(p) = m.get(&r.unique_id).and_then(SlimNode::patch_file) {
-                mapped.insert(p);
-            }
             for t in m.tests_of(&r.unique_id) {
                 if let Some(p) = m.nodes.get(t).and_then(|t| t.original_file_path.as_deref()) {
-                    mapped.insert(p);
+                    if !p.ends_with(".yml") && !p.ends_with(".yaml") {
+                        mapped.insert(p);
+                    }
                 }
             }
         }
@@ -587,6 +747,27 @@ mod tests {
     }
 
     #[test]
+    fn declared_columns_distinguish_renames_and_missing_types() {
+        let base = manifest(json!({"nodes":{"model.p.a":{"columns":{
+            "old": {}, "amount":{"data_type":"int"}, "id":{"data_type":"INT"},
+            "unknown":{}
+        }}}}));
+        let current = manifest(json!({"nodes":{"model.p.a":{"columns":{
+            "new": {}, "amount":{"data_type":"decimal"}, "id":{"data_type":"int"},
+            "unknown":{"data_type":"int"}
+        }}}}));
+        let c = classify(&[ls("model.p.a", "a.sql")], &base, &current, None, |_| None);
+        let changes = &c.roots[0].column_changes;
+        assert_eq!(
+            changes
+                .iter()
+                .map(|x| (x.name.as_str(), x.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [("amount", "retyped"), ("new", "added"), ("old", "removed")]
+        );
+    }
+
+    #[test]
     fn z052_parser_on_recorded_ls() {
         let rows = parse_ls_events(&fixture_lines("ls_state_modified.log"));
         assert_eq!(rows.len(), 2);
@@ -682,7 +863,7 @@ mod tests {
             path: "models/new_name.sql".into(),
             old_path: Some("models/old_name.sql".into()),
         }];
-        let c = classify(&roots, &base, &current, &renames, |id| {
+        let c = classify(&roots, &base, &current, Some(&renames), |id| {
             (id == "model.p.kept").then(|| "success".to_string())
         });
         let got: Vec<(&str, ChangeKind)> = c
@@ -706,7 +887,7 @@ mod tests {
         assert_eq!(c.selectors, vec!["fresh", "kept", "new_name"]);
 
         // without the git rename it stays a delete plus an add
-        let c = classify(&roots, &base, &current, &[], |_| None);
+        let c = classify(&roots, &base, &current, None, |_| None);
         assert!(c
             .roots
             .iter()
@@ -715,6 +896,48 @@ mod tests {
             .roots
             .iter()
             .any(|r| r.name == "new_name" && r.change == ChangeKind::Added));
+    }
+
+    #[test]
+    fn yaml_only_changes_are_scoped_to_the_owner() {
+        let mut a = node("model.p.a", "models/a.sql");
+        let mut b = node("model.p.b", "models/b.sql");
+        a["patch_path"] = json!("p://models/schema.yml");
+        b["patch_path"] = a["patch_path"].clone();
+        let base = json!({"nodes":{"model.p.a":a,"model.p.b":b}});
+        let mut edited = base.clone();
+        edited["nodes"]["model.p.a"]["constraints"] =
+            json!([{"type":"primary_key","columns":["id"]}]);
+        let files = [ChangedFile {
+            status: FileStatus::Modified,
+            path: "models/schema.yml".into(),
+            old_path: None,
+        }];
+        let check = |m| {
+            classify(
+                &[],
+                &manifest(base.clone()),
+                &manifest(m),
+                Some(&files),
+                |_| None,
+            )
+        };
+        assert!(classify(
+            &[],
+            &manifest(base.clone()),
+            &manifest(edited.clone()),
+            Some(&[]),
+            |_| None
+        )
+        .roots
+        .is_empty());
+        let changes = check(edited);
+        assert_eq!(changes.selectors, ["a"]);
+        assert_eq!(changes.roots[0].yaml_paths, ["models/schema.yml"]);
+        let mut rel = base.clone();
+        rel["nodes"]["test.p.rel"] = json!({"resource_type":"test","attached_node":"model.p.a","original_file_path":"models/schema.yml","test_metadata":{"name":"relationships"}});
+        rel["child_map"] = json!({"model.p.a":["test.p.rel"],"model.p.b":["test.p.rel"]});
+        assert_eq!(check(rel).selectors, ["a"]);
     }
 
     #[test]
@@ -734,7 +957,7 @@ mod tests {
             &[ls("model.p.a", "models/a.sql")],
             &SlimManifest::default(),
             &current,
-            &[],
+            None,
             |id| (id == "test.p.a_ok").then(|| "fail".to_string()),
         )
         .roots;
@@ -795,7 +1018,7 @@ mod tests {
             &[ls("model.p.a", "a.sql"), ls("model.p.b", "b.sql")],
             &current,
             &current,
-            &[],
+            None,
             |_| None,
         )
         .roots;
@@ -848,9 +1071,13 @@ mod tests {
             },
             "child_map": {"model.p.a": ["model.p.b"], "model.p.b": ["test.p.t1", "test.p.t2"]}
         }));
-        let roots = classify(&[ls("model.p.a", "a.sql")], &current, &current, &[], |_| {
-            None
-        })
+        let roots = classify(
+            &[ls("model.p.a", "a.sql")],
+            &current,
+            &current,
+            None,
+            |_| None,
+        )
         .roots;
         let status = |id: &str| match id {
             "model.p.b" => Some("success".to_string()),
@@ -883,9 +1110,13 @@ mod tests {
             "nodes": {"model.p.a": node("model.p.a", "a.sql"), "model.p.b": node("model.p.b", "b.sql")},
             "child_map": {"model.p.a": ["model.p.b"]}
         }));
-        let roots = classify(&[ls("model.p.a", "a.sql")], &current, &current, &[], |_| {
-            None
-        })
+        let roots = classify(
+            &[ls("model.p.a", "a.sql")],
+            &current,
+            &current,
+            None,
+            |_| None,
+        )
         .roots;
         let none = |_: &str| None;
         let (imp, _) = impact(

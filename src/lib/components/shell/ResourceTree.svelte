@@ -163,6 +163,9 @@
 		>
 			<TypeGlyph type={it.resourceType} live={app.liveStatus(it.uniqueId)} />
 			<span class="ellipsis">{it.name}</span>
+			{#if ['modified', 'upstream'].includes(app.builds[it.uniqueId]?.state)}
+				<span class="build-dot" title={app.builds[it.uniqueId].state === 'modified' ? 'Modified since last successful build' : 'Upstream changed since last successful build'}>●</span>
+			{/if}
 			{#if b}<ChangeBadge change={b.change} base={b.base} />{/if}
 			{#if problemOf(it.status) && !app.liveStatus(it.uniqueId)}<StatusGlyph status={nodeGlyph(it.status, it.resourceType)} />{/if}
 		</a>
@@ -242,6 +245,7 @@
 </aside>
 
 <style>
+	.build-dot { color: var(--warn); font-size: 10px; }
 	aside {
 		position: relative;
 		flex: none;

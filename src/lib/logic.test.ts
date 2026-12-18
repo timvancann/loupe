@@ -9,7 +9,7 @@ import {
 	collapseExpansion, columnHighlight, filterTypes, layout, legend, lensCategory, mergeLineage, nodeHeight, trimNeighbourhood, visibleIds,
 	visibleLineage, walk, NODE_H, type Expansion
 } from './lineage';
-import { applySnapshot, applyUpdate, isShowing, progress } from './runState';
+import { applySnapshot, applyUpdate, isShowing, progress, RunQueue, activeChangeBuild } from './runState';
 import { commandVerb, doneCount, formatCounts, statusKind } from './status';
 import { buildTimeline, deltas, ticks } from './timeline';
 
@@ -125,6 +125,21 @@ const upd = (runId: number, seq: number, nodes: Record<string, string>, finished
 });
 
 describe('runState', () => {
+	it('finishes the running job once while a later Changes build is queued', () => {
+		const q = new RunQueue();
+		q.update(upd(1, 1, {}));
+		const queued = { ...summary(2, 'queued'), changeBuild: 'changed' as const };
+		q.update({ ...upd(2, 2, {}), summary: queued });
+		expect(q.showing?.runId).toBe(1);
+		expect(activeChangeBuild(q.active)?.id).toBe(2);
+		expect(q.update(upd(1, 3, {}, true))).toBe(true);
+		expect(q.update(upd(1, 3, {}, true))).toBe(false);
+		expect(q.showing?.runId).toBe(2);
+		q.update({ ...upd(2, 4, {}, true), summary: summary(2, 'cancelled') });
+		q.restore({ summary: queued, nodes: {}, logTail: [], seq: 2 }, [queued]);
+		expect(activeChangeBuild(q.active)).toBeUndefined();
+		expect(q.showing?.finished).toBe(true);
+	});
 	it('merges updates and drops stale ones', () => {
 		let s = applyUpdate(null, upd(5, 1, { a: 'running' }));
 		s = applyUpdate(s, upd(5, 2, { a: 'success', b: 'running' }));

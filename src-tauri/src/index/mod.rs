@@ -7,7 +7,7 @@ pub mod search;
 pub mod test_sql;
 
 use crate::artifacts::{manifest, Artifacts};
-use crate::types::{ColumnEdge, ConfigEntry, ExposureInfo};
+use crate::types::{ColumnEdge, ConfigEntry, ExposureInfo, YamlRule};
 use std::collections::{BTreeMap, HashMap};
 
 pub type Ix = u32;
@@ -45,6 +45,7 @@ pub struct SourceFreshness {
 
 #[derive(Debug)]
 pub struct Node {
+    constraints: Vec<YamlRule>,
     pub unique_id: String,
     pub name: String,
     pub resource_type: String,
@@ -235,7 +236,17 @@ impl Index {
                 compiled_path: n.compiled_path.clone(),
                 kwargs: test_kwargs,
             });
+            let constraints = model_constraints
+                .iter()
+                .map(|c| constraint_rule(c, c.columns.clone()))
+                .chain(n.columns.0.iter().flat_map(|(name, col)| {
+                    col.constraints
+                        .iter()
+                        .map(move |c| constraint_rule(c, vec![name.clone()]))
+                }))
+                .collect();
             out.push(Node {
+                constraints,
                 unique_id: n.unique_id,
                 name: n.name,
                 resource_type: n.resource_type,
@@ -369,6 +380,56 @@ impl Index {
 
     pub fn macro_info(&self, unique_id: &str) -> Option<&macros::MacroInfo> {
         self.macro_by_id.get(unique_id).map(|&i| &self.macros[i])
+    }
+
+    pub fn yaml_rules(&self, n: &Node) -> Vec<YamlRule> {
+        let mut rules = n.constraints.clone();
+        for &idx in &n.tests {
+            let t = self.node(idx);
+            if t.test_name.as_deref() != Some("relationships")
+                || t.test_attached.map(|i| self.node(i).unique_id.as_str())
+                    != Some(n.unique_id.as_str())
+            {
+                continue;
+            }
+            let Some(args) = t.test_source.as_ref().and_then(|s| s.kwargs.as_ref()) else {
+                continue;
+            };
+            rules.push(YamlRule {
+                kind: "relationships".into(),
+                columns: t.test_column.clone().into_iter().collect(),
+                detail: None,
+                target: args["to"].as_str().map(str::to_owned),
+                target_id: None,
+                fields: args["field"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .into_iter()
+                    .collect(),
+                test_id: Some(t.unique_id.clone()),
+            });
+        }
+        for r in &mut rules {
+            let Some((kind, args)) = r.target.as_deref().and_then(test_sql::parse_ref) else {
+                continue;
+            };
+            let mut candidates = self.nodes.iter().filter(|m| {
+                if args.last() != Some(&m.name) {
+                    return false;
+                }
+                if kind == "source" {
+                    m.resource_type == "source" && m.source_name.as_ref() == args.first()
+                } else {
+                    matches!(m.resource_type.as_str(), "model" | "seed" | "snapshot")
+                        && (args.len() == 1 || args.first() == Some(&m.package_name))
+                }
+            });
+            if let Some(target) = candidates.next().filter(|_| candidates.next().is_none()) {
+                r.target_id = Some(target.unique_id.clone());
+                r.target = Some(args.join("."));
+            }
+        }
+        rules
     }
 
     pub fn ix(&self, unique_id: &str) -> Option<Ix> {
@@ -692,6 +753,18 @@ fn freshness_of(n: &mut manifest::Node, cfg: &mut manifest::Config) -> SourceFre
     }
 }
 
+fn constraint_rule(c: &manifest::Constraint, columns: Vec<String>) -> YamlRule {
+    YamlRule {
+        kind: c.kind.clone(),
+        columns,
+        detail: c.expression.clone().or_else(|| c.name.clone()),
+        target: c.to.clone(),
+        target_id: None,
+        fields: c.to_columns.clone(),
+        test_id: None,
+    }
+}
+
 /// "not_null", "primary_key", "check: amount >= 0".
 fn constraint_label(c: &manifest::Constraint) -> String {
     match c
@@ -805,6 +878,13 @@ mod tests {
         let rel = ix
             .get("test.loupe_fixture.relationships_orders_order_id__order_id__ref_stg_orders_.33e869d613")
             .unwrap();
+        let rules = ix.yaml_rules(orders);
+        let relationship = rules.iter().find(|r| r.kind == "relationships").unwrap();
+        assert_eq!(relationship.fields, ["order_id"]);
+        assert_eq!(
+            relationship.target_id.as_deref(),
+            Some("model.loupe_fixture.stg_orders")
+        );
         let src = rel.test_source.as_ref().unwrap();
         assert_eq!(src.original.as_deref(), Some("models/marts/schema.yml"));
         assert_eq!(
@@ -934,7 +1014,8 @@ mod tests {
               "package_name": "p", "path": "marts/orders_v2.sql",
               "access": "protected", "version": 2, "latest_version": 2, "group": "finance",
               "contract": {"alias_types": true, "enforced": true},
-              "constraints": [{"type": "primary_key", "expression": null, "columns": ["order_id"]}],
+              "constraints": [{"type": "primary_key", "expression": null, "columns": ["order_id"]},
+                  {"type":"foreign_key","columns":["order_id","revenue"],"to":"ref('stg')","to_columns":["id","amount"]}],
               "config": {"enabled": true, "materialized": "table", "access": "public", "group": "finance",
                 "contract": {"alias_types": true, "enforced": true}, "lookback": 1, "docs": {"show": true},
                 "quoting": {"database": true}, "on_configuration_change": "apply", "tags": [], "meta": {},
@@ -1026,8 +1107,19 @@ mod tests {
             "the group's owner"
         );
         // column constraints, and the model-level primary key on the column it names
-        assert_eq!(o.columns[0].constraints, ["not_null", "primary_key"]);
-        assert_eq!(o.columns[1].constraints, ["check: revenue >= 0"]);
+        let rules = ix.yaml_rules(o);
+        let fk = rules.iter().find(|r| r.kind == "foreign_key").unwrap();
+        assert_eq!(fk.columns, ["order_id", "revenue"]);
+        assert_eq!(fk.fields, ["id", "amount"]);
+        assert_eq!(fk.target_id.as_deref(), Some("model.p.stg"));
+        assert_eq!(
+            o.columns[0].constraints,
+            ["not_null", "primary_key", "foreign_key"]
+        );
+        assert_eq!(
+            o.columns[1].constraints,
+            ["check: revenue >= 0", "foreign_key"]
+        );
 
         // nothing user-set beyond materialized: no config block; meta.owner wins
         assert!(keys("model.p.stg").is_empty());

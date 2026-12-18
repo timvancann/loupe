@@ -1,7 +1,7 @@
 // The one app-wide context menu: what is open, and the node menu (run verbs with scope, open,
 // copy) shared by lineage nodes, tree items, node links and run results.
 import { goto } from '$app/navigation';
-import { api } from './api.ts';
+import { api, type RunSummary } from './api.ts';
 import { app } from './stores/app.svelte.ts';
 import { openSql } from './openSql';
 import type { DraftKind } from './sqlDraft';
@@ -125,6 +125,11 @@ export function nodeItems(n: NodeLike): MenuItem[] {
 			items.push({ label: 'Compiled SQL', run: () => void queryNode(pid, n, 'compiled') });
 		rest.splice(1, 0, { label: 'Open in SQL', items });
 	}
+	if (['model', 'snapshot'].includes(n.resourceType)) {
+		rest.splice(2, 0, { label: 'Compare with last successful build', run: () => {
+			app.comparing = { uniqueId: n.uniqueId, name: n.name };
+		} });
+	}
 	if (runs.length) rest[0] = { ...rest[0], divider: true };
 	// picking an action is done with search: close the palette when the menu came from there
 	const done = (it: MenuItem): MenuItem => ({
@@ -147,25 +152,36 @@ const isMenuKey = (e: KeyboardEvent) => e.key === 'ContextMenu' || (e.shiftKey &
  * `null` turns it off (for list rows that are not always nodes).
  */
 export function nodeMenu(el: HTMLElement, node: NodeLike | null) {
-	let n = node;
-	const oncontextmenu = (e: MouseEvent) => {
+	return itemMenu(el, node, nodeItems);
+}
+
+export function runMenu(el: HTMLElement, run: RunSummary | null) {
+	return itemMenu(el, run, (r) => {
+		if (r.source !== 'local' || !['queued', 'running'].includes(r.status) || app.cancelling[r.id]) return [];
+		return [{ label: 'Cancel run', hint: `#${r.id}`, run: () => void app.cancelRun(r) }];
+	});
+}
+
+function itemMenu<T>(el: HTMLElement, item: T | null, items: (value: T) => MenuItem[]) {
+	let n = item;
+	function show(e: MouseEvent | KeyboardEvent) {
 		if (!n) return;
+		const choices = items(n);
+		if (!choices.length) return;
 		e.preventDefault();
 		e.stopPropagation();
-		// a contextmenu event from the keyboard comes at 0,0: place the menu under the element
-		if (e.clientX || e.clientY) openMenu(e.clientX, e.clientY, nodeItems(n));
-		else openNodeMenuAt(el.getBoundingClientRect(), n);
-	};
-	const onkeydown = (e: KeyboardEvent) => {
-		if (!n || !isMenuKey(e)) return;
-		e.preventDefault();
-		e.stopPropagation();
-		openNodeMenuAt(el.getBoundingClientRect(), n);
-	};
+		if ('clientX' in e && (e.clientX || e.clientY)) openMenu(e.clientX, e.clientY, choices);
+		else {
+			const rect = el.getBoundingClientRect();
+			openMenu(rect.left + 8, rect.bottom + 2, choices, true);
+		}
+	}
+	const oncontextmenu = (e: MouseEvent) => show(e);
+	const onkeydown = (e: KeyboardEvent) => { if (isMenuKey(e)) show(e); };
 	el.addEventListener('contextmenu', oncontextmenu);
 	el.addEventListener('keydown', onkeydown);
 	return {
-		update(next: NodeLike | null) {
+		update(next: T | null) {
 			n = next;
 		},
 		destroy() {

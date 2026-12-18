@@ -3,7 +3,7 @@
 	// (ascending, descending, off). Click selects a cell, Shift-click or drag selects a range, a
 	// row number selects the row; Cmd-C copies the selection as TSV (Shift adds the header).
 	import type { QueryResult } from '#lib/api.ts';
-	import { cellText, inRange, isNumericColumn, nextSort, pick, rangeOf, sortedOrder, toTsv, type Cell, type Sort } from '#lib/table.ts';
+	import { MIN_COLUMN, MAX_COLUMN, resultWidths, cellText, inRange, isNumericColumn, nextSort, pick, rangeOf, sortedOrder, toTsv, type Cell, type Sort } from '#lib/table.ts';
 	import { app } from '#lib/stores/app.svelte.ts';
 
 	let { result }: { result: QueryResult } = $props();
@@ -15,10 +15,41 @@
 	let anchor = $state<Cell | null>(null);
 	let focus = $state<Cell | null>(null);
 	let dragging = false;
+	let resize: { pointer: number; x: number; width: number } | null = null;
+	const automatic = $derived(resultWidths(result.columns, result.rows));
+	const indexWidth = $derived(Math.max(36, 18 + String(result.rows.length).length * 8));
+	let widths = $derived([...automatic]);
+	const tableWidth = $derived(widths.reduce((sum, width) => sum + width, indexWidth));
+
+	function setWidth(i: number, width: number) {
+		widths = widths.map((w, j) => j === i ? Math.round(Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, width))) : w);
+	}
+
+	function startResize(e: PointerEvent, i: number) {
+		if (e.button !== 0 || !e.isPrimary) return;
+		resize = { pointer: e.pointerId, x: e.clientX, width: widths[i] };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		e.preventDefault();
+	}
+
+	function moveResize(e: PointerEvent, i: number) {
+		if (resize?.pointer === e.pointerId) setWidth(i, resize.width + e.clientX - resize.x);
+	}
+
+	function resizeKey(e: KeyboardEvent, i: number) {
+		const step = e.shiftKey ? 40 : 8;
+		if (e.key === 'ArrowLeft') setWidth(i, widths[i] - step);
+		else if (e.key === 'ArrowRight') setWidth(i, widths[i] + step);
+		else if (e.key === 'Enter') setWidth(i, automatic[i]);
+		else return;
+		e.preventDefault();
+		e.stopPropagation();
+	}
 
 	// a new result starts unsorted, with nothing selected
 	$effect(() => {
 		void result;
+		resize = null;
 		sort = null;
 		anchor = focus = null;
 	});
@@ -89,15 +120,37 @@
 	onscroll={(e) => (scrollTop = (e.currentTarget as HTMLElement).scrollTop)}
 	{onkeydown}
 >
-	<table class="grid mono">
+	<table class="grid mono" style:width="{tableWidth}px">
+		<colgroup>
+			<col style:width="{indexWidth}px" />
+			{#each widths as width, i (i)}<col style:width="{width}px" />{/each}
+		</colgroup>
 		<thead>
 			<tr>
 				<th class="idx"></th>
 				{#each result.columns as c, i (i)}
 					<th aria-sort={sortLabel(i)}>
 						<button class="sort" class:numhead={numeric[i]} onclick={() => (sort = nextSort(sort, i))} title="Sort by {c}">
-							{c}<span class="dir" class:on={sort?.col === i}>{sort?.col === i ? (sort.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
+							<span class="ellipsis">{c}</span><span class="dir" class:on={sort?.col === i}>{sort?.col === i ? (sort.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
 						</button>
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+						<div
+							class="resize"
+							role="separator"
+							tabindex="0"
+							aria-label="Resize {c}"
+							aria-orientation="vertical"
+							aria-valuemin={MIN_COLUMN}
+							aria-valuemax={MAX_COLUMN}
+							aria-valuenow={widths[i]}
+							aria-valuetext="{widths[i]} pixels"
+							title="Drag to resize. Double-click or press Enter to fit."
+							onpointerdown={(e) => startResize(e, i)}
+							onpointermove={(e) => moveResize(e, i)}
+							onlostpointercapture={() => (resize = null)}
+							ondblclick={() => setWidth(i, automatic[i])}
+							onkeydown={(e) => resizeKey(e, i)}
+						></div>
 					</th>
 				{/each}
 			</tr>
@@ -135,23 +188,39 @@
 		outline: none;
 	}
 	.wrap table.grid {
-		width: auto;
+		table-layout: fixed;
 	}
 	td {
 		white-space: nowrap;
-		max-width: 360px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-variant-numeric: tabular-nums;
 		cursor: cell;
 		user-select: none;
 	}
-	th {
+	.wrap table.grid th {
 		font-family: var(--font-mono);
 		padding: 0;
 	}
-	th.idx {
-		padding: 0 8px;
+	.resize {
+		position: absolute;
+		inset: 0 0 0 auto;
+		width: 8px;
+		cursor: col-resize;
+		touch-action: none;
+		user-select: none;
+	}
+	.resize::after {
+		content: '';
+		position: absolute;
+		inset: 4px 1px 4px auto;
+		width: 1px;
+		background: var(--border);
+	}
+	.resize:is(:hover, :focus-visible, :active)::after {
+		background: var(--accent);
+		width: 2px;
+		inset-block: 0;
 	}
 	.sort {
 		display: flex;
@@ -185,7 +254,6 @@
 		color: var(--text);
 	}
 	.idx {
-		width: 1%;
 		text-align: right;
 		color: var(--muted);
 		cursor: pointer;
@@ -200,7 +268,7 @@
 	.picked {
 		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
-	.pad {
+	.wrap table.grid .pad {
 		padding: 0;
 		border: none;
 	}

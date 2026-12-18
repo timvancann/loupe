@@ -43,6 +43,7 @@
 		"@tauri-apps/plugin-dialog": "^2.9.0",
 		"@tauri-apps/plugin-notification": "^2.8.1",
 		"@xyflow/svelte": "^2.0.3",
+		"diff": "^9.0.0",
 		"dompurify": "^3.5.1",
 		"elkjs": "^0.12.2",
 		"marked": "^18.4.1"

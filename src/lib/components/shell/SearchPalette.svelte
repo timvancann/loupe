@@ -52,12 +52,7 @@
 
 	async function buildImpacted() {
 		if (pid == null) return;
-		try {
-			const id = await api.buildChanges(pid, 'impacted');
-			app.notify(`Started run #${id}`);
-		} catch (e) {
-			app.error(e);
-		}
+		await app.buildChanges(pid, 'impacted');
 	}
 
 	/** Pages and actions: all of them on an empty query, the matching ones above search hits. */
@@ -65,6 +60,7 @@
 		if (pid == null) return [];
 		const sum = changes.summary(pid);
 		const ready = changes.ready(pid);
+		const busy = !!app.starting[pid] || !!app.changeBuild(pid);
 		return [
 			{ kind: 'nav', label: 'Overview', href: homeHref(pid) },
 			{ kind: 'nav', label: 'Runs', href: runsHref(pid) },
@@ -78,8 +74,8 @@
 			{
 				kind: 'action',
 				label: 'Build impacted',
-				hint: ready && sum ? `${sum.changed} changed, ${sum.downstream} downstream` : 'open Changes first',
-				disabled: !ready || !app.dbtReady,
+				hint: busy ? 'build in progress' : ready && sum ? `${sum.changed} changed, ${sum.downstream} downstream` : 'open Changes first',
+				disabled: busy || !ready || !app.dbtReady,
 				run: buildImpacted
 			},
 			{ kind: 'nav', label: 'Run health check', href: healthHref(pid) },
